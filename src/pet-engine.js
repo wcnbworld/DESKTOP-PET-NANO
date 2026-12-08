@@ -5,6 +5,8 @@
 
   const canvas = document.getElementById("petCanvas");
   const ctx = canvas.getContext("2d");
+  const eyeMaskCanvas = document.createElement("canvas");
+  const eyeMaskCtx = eyeMaskCanvas.getContext("2d");
   const bubbleEl = document.getElementById("bubble");
   const ctxMenu = document.getElementById("ctxMenu");
 
@@ -79,6 +81,8 @@
 
     // Expression: 'neutral' | 'happy' | 'impatient' | 'angry' | 'disgust' | 'sleepy'
     expr: "neutral",
+    exprStart: 0,
+    exprDur: 1.6,
     exprUntil: 0,
     blushBoost: 0,
 
@@ -323,13 +327,15 @@
     assetsReady = true;
   }
 
-  function triggerExpression(expr, duration = 2.8, line = null) {
+  function triggerExpression(expr, duration = 1.65, line = null) {
     if (!store.settings.expressions && expr !== "neutral") {
       if (line) showBubble(line);
       return;
     }
     state.expr = expr;
-    state.exprUntil = state.t + duration;
+    state.exprStart = state.t;
+    state.exprDur = Math.max(0.4, duration);
+    state.exprUntil = state.t + state.exprDur;
     if (!state.dock && (expr === "happy" || expr === "angry" || expr === "impatient")) {
       state.idleFacing = "front";
     }
@@ -371,7 +377,7 @@
     const hopDist = Math.round(88 * scale);
     const tx = side === 0 ? winPhysX + hopDist : winPhysX - hopDist;
     startHopTo(tx, winPhysY, 0.48, 34 * scale);
-    triggerExpression("happy", 2.0, speak ? pick(VOICE_LINES.popout) : null);
+    triggerExpression("happy", 1.5, speak ? pick(VOICE_LINES.popout) : null);
   }
 
   function toggleDock() {
@@ -602,14 +608,45 @@
         continue;
       }
 
-      if (id === "05_eye_iris_R") {
-        ctx.translate(440, 775);
-        ctx.scale(eyePerspR, 1);
-        ctx.translate(-440 + gazeShiftX, -775 + gazeShiftY);
-      } else if (id === "08_eye_iris_L") {
-        ctx.translate(774, 778);
-        ctx.scale(eyePerspL, 1);
-        ctx.translate(-774 + gazeShiftX, -778 + gazeShiftY);
+      if (id === "05_eye_iris_R" || id === "08_eye_iris_L") {
+        const isR = id === "05_eye_iris_R";
+        const whiteId = isR ? "04_eye_white_R" : "07_eye_white_L";
+        const whiteLayer = manifest.layers.find((wl) => wl.id === whiteId);
+        const whiteImg = images.get(whiteId);
+        const cx = isR ? 440 : 774;
+        const cy = isR ? 775 : 778;
+        const persp = isR ? eyePerspR : eyePerspL;
+        // Clamp upward gaze slightly tighter so iris stays naturally nested under upper lash
+        const gy = clamp(gazeShiftY, -11, 15);
+        const gx = clamp(gazeShiftX, -22, 22);
+
+        if (whiteLayer && whiteImg) {
+          const mw = whiteLayer.w;
+          const mh = whiteLayer.h;
+          if (eyeMaskCanvas.width !== mw || eyeMaskCanvas.height !== mh) {
+            eyeMaskCanvas.width = mw;
+            eyeMaskCanvas.height = mh;
+          }
+          eyeMaskCtx.clearRect(0, 0, mw, mh);
+          // 1) Draw exact sclera silhouette as mask
+          eyeMaskCtx.globalCompositeOperation = "source-over";
+          eyeMaskCtx.drawImage(whiteImg, 0, 0, mw, mh);
+          // 2) Draw shifted & perspective-scaled iris strictly INSIDE the sclera pixels
+          eyeMaskCtx.globalCompositeOperation = "source-in";
+          eyeMaskCtx.save();
+          eyeMaskCtx.translate(cx - whiteLayer.x, cy - whiteLayer.y);
+          eyeMaskCtx.scale(persp, 1);
+          eyeMaskCtx.translate(-(cx - whiteLayer.x) + gx, -(cy - whiteLayer.y) + gy);
+          eyeMaskCtx.drawImage(img, l.x - whiteLayer.x, l.y - whiteLayer.y, l.w, l.h);
+          eyeMaskCtx.restore();
+          eyeMaskCtx.globalCompositeOperation = "source-over";
+          ctx.drawImage(eyeMaskCanvas, whiteLayer.x, whiteLayer.y, mw, mh);
+          ctx.restore();
+          continue;
+        }
+        ctx.translate(cx, cy);
+        ctx.scale(persp, 1);
+        ctx.translate(-cx + gx, -cy + gy);
       } else if (id === "06_eyelash_R" && isClosed) {
         if (isHappy) drawHappyFlatEye(440, 782, 68, false, alpha);
         else drawBlackClosedEye(440, 784, 68, false, alpha);
@@ -700,16 +737,17 @@
       }
     } else {
       // 2. Clipped shifting irises
-      const sideGazeX = state.currEyeX * 20;
-      const sideGazeY = state.currEyeY * 14;
+      const sideGazeX = clamp(state.currEyeX * 18, -18, 18);
+      const sideGazeY = clamp(state.currEyeY * 12, -9, 13);
       if (irisImg && s.scleraBoxes) {
         ctx.save();
         ctx.beginPath();
         for (const sb of s.scleraBoxes) {
-          const rx = sb.rx * 1.06;
-          const ry = sb.ry * 1.06;
-          ctx.moveTo(sb.cx + rx, sb.cy);
-          ctx.ellipse(sb.cx, sb.cy, rx, ry, 0, 0, Math.PI * 2);
+          const rx = sb.rx * 0.96;
+          const ry = sb.ry * 0.92;
+          const cy = sb.cy + 4;
+          ctx.moveTo(sb.cx + rx, cy);
+          ctx.ellipse(sb.cx, cy, rx, ry, 0, 0, Math.PI * 2);
         }
         ctx.clip();
         ctx.drawImage(irisImg, s.x + sideGazeX, s.y + sideGazeY, s.w, s.h);
@@ -889,8 +927,31 @@
       state.exprUntil = state.t + 6;
     }
     const sleepy = state.expr === "sleepy";
-    const isHappy = state.expr === "happy";
-    state.blushBoost = lerp(state.blushBoost, isHappy ? 0.85 : 0, Math.min(1, dt * 8));
+    let exprP = 0, exprEnv = 0;
+    let exprOffsetX = 0, exprOffsetY = 0, exprAngleZ = 0, exprSquashX = 0, exprSquashY = 0;
+    let isHappyEyes = false;
+    if (state.expr !== "neutral" && state.expr !== "sleepy") {
+      exprP = clamp((state.t - state.exprStart) / Math.max(0.1, state.exprDur), 0, 1);
+      exprEnv = Math.sin(exprP * Math.PI);
+      if (state.expr === "happy") {
+        isHappyEyes = exprEnv > 0.22;
+        exprAngleZ = Math.sin(exprP * Math.PI * 3) * 6.5 * exprEnv;
+        exprOffsetY = -Math.abs(Math.sin(exprP * Math.PI * 2)) * 28;
+        exprSquashX = 0.04 * exprEnv;
+        exprSquashY = -0.03 * exprEnv;
+      } else if (state.expr === "impatient") {
+        exprAngleZ = Math.sin(exprP * Math.PI * 6) * 5.2 * exprEnv;
+        exprOffsetY = -Math.abs(Math.sin(exprP * Math.PI * 4)) * 12;
+      } else if (state.expr === "angry") {
+        exprAngleZ = Math.sin(exprP * Math.PI * 10) * 7.5 * exprEnv;
+        exprOffsetX = Math.sin(exprP * Math.PI * 12) * 14 * exprEnv;
+        exprSquashX = 0.05 * exprEnv;
+        exprSquashY = -0.04 * exprEnv;
+      }
+    }
+    const isHappy = isHappyEyes;
+    const targetBlush = state.expr === "happy" ? exprEnv : (state.expr === "angry" ? exprEnv * 0.85 : 0);
+    state.blushBoost = lerp(state.blushBoost, targetBlush, Math.min(1, dt * 12));
 
     // Occasionally switch idle facing naturally among front/left/right (like Android)
     if (!sleepy && !state.dock && !state.eating && state.t >= state.nextStanceSwitchAt) {
@@ -993,7 +1054,7 @@
       state.crumbs = state.crumbs.filter((c) => c.life > 0);
       if (eatProgress >= 1) {
         state.eating = false;
-        triggerExpression("happy", 2.2);
+        triggerExpression("happy", 1.65);
       }
     }
 
@@ -1030,7 +1091,7 @@
 
     const breath = Math.sin(state.t * (sleepy ? 1.25 : 2.1));
     const sway = Math.sin(state.t * (sleepy ? 0.7 : 1.35));
-    const headAngleDeg = sway * 1.8 + state.dragTiltDeg;
+    const headAngleDeg = sway * 1.8 + exprAngleZ + state.dragTiltDeg;
     const headVel = (headAngleDeg - state.prevHeadAngleDeg) / Math.max(0.008, dt);
     state.prevHeadAngleDeg = headAngleDeg;
 
@@ -1047,8 +1108,10 @@
       const drawW = manifest.canvasW * fitScale;
       const drawH = manifest.canvasH * fitScale;
 
-      let drawOriginX = winLogicalW * 0.5;
-      let drawOriginY = winLogicalH - drawH * 0.44 - 18 + hopOffsetY;
+      let drawOriginX = winLogicalW * 0.5 + exprOffsetX * fitScale;
+      let drawOriginY = winLogicalH - drawH * 0.44 - 18 + hopOffsetY + exprOffsetY * fitScale;
+      squashX += exprSquashX;
+      squashY += exprSquashY;
       let totalAngleDeg = headAngleDeg;
 
       if (state.currEdgeBlend > 0.005) {
@@ -1203,12 +1266,12 @@
     state.wheatVel += (Math.random() - 0.5) * 70;
 
     if (state.tapCount >= 7) {
-      triggerExpression("angry", 3.4, pick(VOICE_LINES.angry));
+      triggerExpression("angry", 2.1, pick(VOICE_LINES.angry));
       state.tapCount = 0;
     } else if (state.tapCount >= 4) {
-      triggerExpression("impatient", 2.6, pick(VOICE_LINES.impatient));
+      triggerExpression("impatient", 1.9, pick(VOICE_LINES.impatient));
     } else {
-      triggerExpression("happy", 2.4, pick(VOICE_LINES.happy));
+      triggerExpression("happy", 1.65, pick(VOICE_LINES.happy));
     }
   }
 
@@ -1235,7 +1298,7 @@
     closeContextMenu();
     if (act === "dashboard" && invoke) invoke("open_dashboard").catch(() => {});
     else if (act === "eat") startEating();
-    else if (act === "happy") triggerExpression("happy", 2.8, pick(VOICE_LINES.happy));
+    else if (act === "happy") triggerExpression("happy", 1.65, pick(VOICE_LINES.happy));
     else if (act === "dock") toggleDock();
     else if (act === "wander") {
       store.settings.wander = !store.settings.wander;
@@ -1308,8 +1371,8 @@
       else if (cmd === "dockLeft") dockToSide(0, "head");
       else if (cmd === "dockRight") dockToSide(1, "head");
       else if (cmd === "eat") startEating();
-      else if (cmd === "happy") triggerExpression("happy", 2.8, pick(VOICE_LINES.happy));
-      else if (cmd === "impatient") triggerExpression("impatient", 2.6, pick(VOICE_LINES.impatient));
+      else if (cmd === "happy") triggerExpression("happy", 1.65, pick(VOICE_LINES.happy));
+      else if (cmd === "impatient") triggerExpression("impatient", 1.9, pick(VOICE_LINES.impatient));
       else if (cmd === "angry") triggerExpression("angry", 3.0, pick(VOICE_LINES.angry));
       else if (cmd === "sleepy") triggerExpression("sleepy", 4.0, pick(VOICE_LINES.sleepy));
     });
@@ -1321,11 +1384,11 @@
         startEating();
         showBubble(text, 5500);
       } else if (/生气|哼|讨厌|不理/.test(text)) {
-        triggerExpression("angry", 3.2, text);
+        triggerExpression("angry", 2.1, text);
       } else if (/困|晚安|睡/.test(text)) {
         triggerExpression("sleepy", 4.0, text);
       } else {
-        triggerExpression("happy", 3.0, text);
+        triggerExpression("happy", 1.75, text);
       }
     });
   }
