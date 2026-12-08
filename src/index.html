@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>桌宠</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+    }
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+    }
+    #petCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #petCanvas.dragging {
+      cursor: grabbing;
+    }
+    #bubble {
+      position: absolute;
+      left: 50%;
+      top: 10px;
+      transform: translateX(-50%) scale(0.92);
+      max-width: 248px;
+      min-width: 72px;
+      padding: 9px 13px;
+      border-radius: 16px;
+      background: rgba(252, 250, 244, 0.96);
+      border: 1.5px solid rgba(132, 162, 122, 0.55);
+      box-shadow: 0 6px 18px rgba(45, 58, 42, 0.16);
+      color: #3a342c;
+      font-size: 13px;
+      line-height: 1.48;
+      word-break: break-word;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 20;
+    }
+    #bubble.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    #bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -7px;
+      width: 12px;
+      height: 12px;
+      background: rgba(252, 250, 244, 0.96);
+      border-right: 1.5px solid rgba(132, 162, 122, 0.55);
+      border-bottom: 1.5px solid rgba(132, 162, 122, 0.55);
+      transform: translateX(-50%) rotate(45deg);
+    }
+    #ctxMenu {
+      position: absolute;
+      display: none;
+      min-width: 152px;
+      padding: 6px;
+      border-radius: 12px;
+      background: rgba(252, 250, 245, 0.97);
+      border: 1px solid rgba(132, 162, 122, 0.42);
+      box-shadow: 0 10px 26px rgba(32, 42, 30, 0.22);
+      z-index: 50;
+      backdrop-filter: blur(8px);
+    }
+    #ctxMenu.open {
+      display: block;
+    }
+    .ctx-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #37322a;
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .ctx-item:hover {
+      background: rgba(132, 162, 122, 0.18);
+    }
+    .ctx-sep {
+      height: 1px;
+      margin: 4px 6px;
+      background: rgba(132, 162, 122, 0.24);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="bubble" title="点击关闭或双击打开聊天"></div>
+    <canvas id="petCanvas"></canvas>
+    <div id="ctxMenu">
+      <button class="ctx-item" data-act="dashboard">💬 打开聊天与设置</button>
+      <button class="ctx-item" data-act="eat">🍪 投喂小饼干</button>
+      <button class="ctx-item" data-act="happy">✨ 摸摸头</button>
+      <button class="ctx-item" data-act="dock">📌 切换贴边 / 跳出</button>
+      <div class="ctx-sep"></div>
+      <button class="ctx-item" data-act="wander">🐾 开关自由蹦跳</button>
+    </div>
+  </div>
+  <script src="pet-engine.js"></script>
+</body>
+</html>

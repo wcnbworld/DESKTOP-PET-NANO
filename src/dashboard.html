@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>桌宠设置与聊天</title>
+  <style>
+    :root {
+      --bg: #f8f5ee;
+      --card: #ffffff;
+      --border: #e4dfd3;
+      --sage: #6d8f63;
+      --sage-dark: #54724b;
+      --sage-soft: rgba(109, 143, 99, 0.13);
+      --wheat: #d29f48;
+      --text: #342f28;
+      --muted: #787065;
+      --danger: #c95555;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+      font-size: 13.5px;
+    }
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--sage);
+      box-shadow: 0 0 0 4px var(--sage-soft);
+    }
+    .brand h1 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .tab-btn {
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover {
+      background: var(--sage-soft);
+      color: var(--text);
+    }
+    .tab-btn.active {
+      background: var(--sage);
+      color: #fff;
+    }
+    .panel {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 18px;
+    }
+    .panel.active {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    /* Chat */
+    .chat-box {
+      flex: 1;
+      min-height: 280px;
+      max-height: calc(100vh - 205px);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    .msg {
+      max-width: 84%;
+      padding: 9px 13px;
+      border-radius: 14px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--sage);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: #f2efe7;
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+    .msg.system-tip {
+      align-self: center;
+      font-size: 12px;
+      color: var(--muted);
+      background: transparent;
+      padding: 4px 8px;
+    }
+    .chat-input-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    textarea, input[type="text"], input[type="password"], select {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fcfbf8;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    textarea:focus, input:focus, select:focus {
+      border-color: var(--sage);
+      background: #fff;
+    }
+    .btn {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 10px;
+      background: var(--sage);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: var(--sage-dark); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-soft {
+      background: var(--sage-soft);
+      color: var(--sage-dark);
+    }
+    .btn-soft:hover { background: rgba(109, 143, 99, 0.24); }
+    .btn-danger {
+      background: rgba(201, 85, 85, 0.12);
+      color: var(--danger);
+    }
+    .btn-danger:hover { background: rgba(201, 85, 85, 0.22); }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 0;
+    }
+    .row + .row {
+      border-top: 1px solid #f0ece2;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+    .field label {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .range-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 210px;
+    }
+    .range-wrap input[type="range"] {
+      flex: 1;
+      accent-color: var(--sage);
+    }
+    .range-val {
+      width: 44px;
+      text-align: right;
+      font-size: 12.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--sage);
+      cursor: pointer;
+    }
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .mem-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+      margin-bottom: 10px;
+    }
+    .mem-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: #f6f3eb;
+      font-size: 12.5px;
+    }
+    .mem-del {
+      border: none;
+      background: transparent;
+      color: var(--danger);
+      cursor: pointer;
+      font-size: 12px;
+      padding: 2px 6px;
+    }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      padding: 7px 16px;
+      border-radius: 20px;
+      background: rgba(45, 52, 42, 0.92);
+      color: #fff;
+      font-size: 12.5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <h1 id="brandTitle">麦穗 · 桌面宠物</h1>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="chat">💬 聊天</button>
+        <button class="tab-btn" data-tab="persona">🧠 人设记忆</button>
+        <button class="tab-btn" data-tab="settings">⚙️ 设置动作</button>
+      </div>
+    </div>
+
+    <!-- Tab 1: Chat -->
+    <div id="tab-chat" class="panel active">
+      <div id="chatBox" class="chat-box"></div>
+      <div class="chat-input-row">
+        <textarea id="chatInput" rows="2" placeholder="和桌面上的她聊点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button id="sendBtn" class="btn">发送</button>
+          <button id="clearChatBtn" class="btn btn-soft" style="padding:5px 10px;font-size:12px;">清空</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Persona & Memory -->
+    <div id="tab-persona" class="panel">
+      <div class="card">
+        <div class="card-title">人设设定</div>
+        <div class="field">
+          <label for="petName">桌宠名称</label>
+          <input id="petName" type="text" placeholder="例如：麦穗" />
+        </div>
+        <div class="field">
+          <label for="personaPrompt">性格与说话风格（System Prompt）</label>
+          <textarea id="personaPrompt" rows="4"></textarea>
+        </div>
+        <button id="savePersonaBtn" class="btn">保存人设</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>长期记忆</span>
+          <span id="memCount" style="font-size:12px;color:var(--muted);font-weight:400;">0 条</span>
+        </div>
+        <div id="memList" class="mem-list"></div>
+        <div style="display:flex;gap:8px;">
+          <input id="newMemInput" type="text" placeholder="添加一条她需要记住的事…" />
+          <button id="addMemBtn" class="btn">添加</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">数据迁移（支持导入安卓版 JSON 备份）</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="exportJsonBtn" class="btn btn-soft">导出配置与记忆 JSON</button>
+          <button id="importJsonBtn" class="btn btn-soft">导入 JSON 备份</button>
+          <input id="importFile" type="file" accept=".json,application/json" style="display:none;" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Settings & Actions -->
+    <div id="tab-settings" class="panel">
+      <div class="card">
+        <div class="card-title">外观与行为</div>
+        <div class="row">
+          <span>大头尺寸</span>
+          <div class="range-wrap">
+            <input id="sizeRange" type="range" min="100" max="240" step="4" />
+            <span id="sizeVal" class="range-val">168px</span>
+          </div>
+        </div>
+        <div class="row">
+          <span>透明度</span>
+          <div class="range-wrap">
+            <input id="opacityRange" type="range" min="35" max="100" step="5" />
+            <span id="opacityVal" class="range-val">100%</span>
+          </div>
+        </div>
+        <div class="row">
+          <span>全局鼠标追视（60fps 跨窗口跟随光标）</span>
+          <input id="eyeTrackingChk" type="checkbox" />
+        </div>
+        <div class="row">
+          <span>闲置自然扫视（光标静止时柔和张望）</span>
+          <input id="idleSaccadeChk" type="checkbox" />
+        </div>
+        <div class="row">
+          <span>自然眨眼</span>
+          <input id="naturalBlinkChk" type="checkbox" />
+        </div>
+        <div class="row">
+          <span>自由蹦跳巡游（二维上下左右短跳）</span>
+          <input id="wanderChk" type="checkbox" />
+        </div>
+        <div class="row">
+          <span>贴边自动吸附（拖到屏幕左右边缘探头）</span>
+          <input id="edgeSnapChk" type="checkbox" />
+        </div>
+        <div class="row">
+          <span>表情与互动特效</span>
+          <input id="expressionsChk" type="checkbox" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">动作触发测试</div>
+        <div class="action-grid">
+          <button class="btn btn-soft" data-cmd="eat">🍪 吃饼干</button>
+          <button class="btn btn-soft" data-cmd="happy">✨ 开心</button>
+          <button class="btn btn-soft" data-cmd="impatient">💦 不耐烦</button>
+          <button class="btn btn-soft" data-cmd="angry">💢 生气</button>
+          <button class="btn btn-soft" data-cmd="sleepy">💤 犯困</button>
+          <button class="btn btn-soft" data-cmd="dockLeft">⬅️ 贴左边</button>
+          <button class="btn btn-soft" data-cmd="dockRight">➡️ 贴右边</button>
+          <button class="btn btn-soft" data-cmd="toggleDock">📌 切换贴边</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">AI 模型接口（OpenAI 兼容格式）</div>
+        <div class="field">
+          <label for="apiProvider">快捷预设</label>
+          <select id="apiProvider">
+            <option value="openai">OpenAI</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="gemini">Google Gemini (OpenAI 兼容)</option>
+            <option value="custom">自定义兼容接口</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="apiBaseUrl">Base URL</label>
+          <input id="apiBaseUrl" type="text" placeholder="https://api.openai.com/v1" />
+        </div>
+        <div class="field">
+          <label for="apiKey">API Key</label>
+          <input id="apiKey" type="password" placeholder="sk-..." />
+        </div>
+        <div class="field">
+          <label for="apiModel">Model 名称</label>
+          <input id="apiModel" type="text" placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash" />
+        </div>
+        <button id="saveApiBtn" class="btn">保存接口配置</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast" class="toast"></div>
+  <script src="dashboard.js"></script>
+</body>
+</html>

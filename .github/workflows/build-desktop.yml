@@ -1,0 +1,75 @@
+name: Build Windows Portable Desktop Pet (Tauri v2)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Build Tauri v2 standalone portable exe (no installer)
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+
+      - name: Package green portable release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path portable-stage | Out-Null
+          New-Item -ItemType Directory -Force -Path desktop-release | Out-Null
+          Copy-Item "src-tauri/target/release/pet-desktop.exe" "portable-stage/桌宠桌面版.exe"
+          Copy-Item "src-tauri/target/release/pet-desktop.exe" "desktop-release/pet-desktop-portable.exe"
+          @"
+          桌宠软件 Windows 绿色免安装版 (Tauri v2)
+          ========================================
+          1. 直接双击“桌宠桌面版.exe”即可运行，无需安装。
+          2. 所有配置、人设与长期记忆默认保存在 exe 同目录的 pet_data 文件夹中，拷贝整个文件夹即可随身带走。
+          3. 操作方式：
+             - 左键拖动：移动桌宠，拖到屏幕左右边缘自动贴边探头
+             - 左键点击：摸头互动 / 贴边时依次切换半伸头与跳出
+             - 左键双击：打开 AI 聊天、人设记忆与设置窗口
+             - 右键点击 / 右下角系统托盘：快速投喂小饼干、切换贴边或退出
+          4. 系统要求：Windows 10/11（系统已自带 WebView2 运行时）。
+          "@ | Set-Content -Encoding UTF8 "portable-stage/使用说明.txt"
+          Compress-Archive -Path "portable-stage/*" -DestinationPath "desktop-release/pet-desktop-windows-portable.zip" -Force
+          Get-ChildItem desktop-release
+
+      - name: Upload Windows portable artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pet-desktop-windows-portable
+          path: desktop-release/*
+          retention-days: 30
+
+      - name: Publish GitHub Release (desktop-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-latest
+          name: DESKTOP-PET-NANO Windows 绿色免安装版
+          body: |
+            Windows 绿色免安装版（Tauri v2，双击即用，配置与记忆保存在同目录 `pet_data/`）：
+            - `pet-desktop-portable.exe`：单文件绿色版，下载后直接双击运行
+            - `pet-desktop-windows-portable.zip`：含绿色 exe 与中文使用说明的压缩包
+          files: desktop-release/*
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
