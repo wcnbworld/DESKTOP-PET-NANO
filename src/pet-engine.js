@@ -679,7 +679,7 @@
   }
 
   // Exact Android drawSideHead (3-layer gaze stack + subtle head follow + matched skin cover when closed)
-  function drawSideHead(alpha, sideKey, isRightSide, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, sideFollow) {
+  function drawSideHead(alpha, sideKey, isRightSide, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, sideFollow, browMode = 0) {
     const s = manifest[sideKey];
     const baseImg = images.get(`${sideKey}_base`);
     const closedImg = images.get(`${sideKey}_closed`);
@@ -746,6 +746,82 @@
       if (lashImg) {
         ctx.drawImage(lashImg, s.x, s.y, s.w, s.h);
       }
+
+      // 4. Impatient half-lidded droop (classic unimpressed stare)
+      if (browMode === 1 && store.settings.expressions && s.scleraBoxes && s.scleraBoxes.length >= 2) {
+        for (const sb of s.scleraBoxes) {
+          const lidY = sb.cy - sb.ry * 0.12;
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(sb.cx, sb.cy + 2, sb.rx * 1.04, sb.ry * 1.02, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.fillStyle = "rgb(252, 228, 213)";
+          ctx.fillRect(sb.cx - sb.rx * 1.15, sb.cy - sb.ry * 1.2, sb.rx * 2.3, (lidY - (sb.cy - sb.ry * 1.2)));
+          ctx.strokeStyle = "#3b2620";
+          ctx.lineWidth = 10;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(sb.cx - sb.rx * 0.92, lidY);
+          ctx.lineTo(sb.cx + sb.rx * 0.92, lidY);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // 5. Soft radial blush boost during happy / angry expressions
+    if (state.blushBoost > 0.02 && store.settings.expressions && s.eyes && s.eyes.length >= 2) {
+      const e0 = s.eyes[0];
+      const e1 = s.eyes[1];
+      const cheeks = isRightSide
+        ? [[e0.x - 10, e0.y + 92, 82, 42], [e1.x + 8, e1.y + 90, 62, 36]]
+        : [[e0.x - 8, e0.y + 90, 62, 36], [e1.x + 10, e1.y + 92, 82, 42]];
+      const boostAlpha = state.blushBoost * 0.42 * alpha;
+      for (const [bx, by, rx, ry] of cheeks) {
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.scale(1, ry / rx);
+        const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
+        grad.addColorStop(0, `rgba(255, 118, 128, ${boostAlpha})`);
+        grad.addColorStop(1, "rgba(255, 118, 128, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 6. Side-head expressive eyebrows (impatient furrowed / angry V-brows)
+    if (browMode > 0 && store.settings.expressions && s.eyes && s.eyes.length >= 2) {
+      const e0 = s.eyes[0];
+      const e1 = s.eyes[1];
+      ctx.save();
+      ctx.strokeStyle = "#4e332b";
+      ctx.lineCap = "round";
+      ctx.lineWidth = browMode === 2 ? 12 : 9.5;
+      const w0 = isRightSide ? 62 : 44;
+      const w1 = isRightSide ? 44 : 62;
+      const y0 = e0.y - 104;
+      const y1 = e1.y - 104;
+      if (browMode === 2) {
+        // Angry sharp V-brows slanting inward toward nose bridge
+        ctx.beginPath();
+        ctx.moveTo(e0.x - w0, y0 - 16);
+        ctx.quadraticCurveTo(e0.x, y0 - 2, e0.x + w0 * 0.85, y0 + 20);
+        ctx.moveTo(e1.x + w1, y1 - 16);
+        ctx.quadraticCurveTo(e1.x, y1 - 2, e1.x - w1 * 0.85, y1 + 20);
+        ctx.stroke();
+      } else {
+        // Impatient slightly furrowed flat-angled brows
+        ctx.beginPath();
+        ctx.moveTo(e0.x - w0, y0 - 4);
+        ctx.quadraticCurveTo(e0.x, y0 + 6, e0.x + w0 * 0.85, y0 + 8);
+        ctx.moveTo(e1.x + w1, y1 - 4);
+        ctx.quadraticCurveTo(e1.x, y1 + 6, e1.x - w1 * 0.85, y1 + 8);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     ctx.restore();
@@ -761,7 +837,7 @@
     ctx.translate(-manifest.canvasW * 0.5, -manifest.canvasH * 0.62 + breath * 4);
 
     // Exact mouth center (595, 892) in 1351x1164 canvas
-    const mouthX = 595;
+    const mouthX = 595 + (state.currRightBlend * 295) - (state.currLeftBlend * 125);
     const mouthY = 892;
     let cx = mouthX, cy = mouthY, scale = 1.0, alpha = 1.0;
 
@@ -876,9 +952,9 @@
       ctx.fill();
       ctx.stroke();
     } else if (expr === "happy") {
-      const sp = Math.sin(state.t * 6) * 10;
+      const sp = Math.sin(state.t * 6) * 12;
       ctx.fillStyle = "#ffd15c";
-      for (const [x, y, r] of [[210, 320 + sp, 26], [1080, 290 - sp, 22]]) {
+      for (const [x, y, r] of [[210, 320 + sp, 28], [1080, 290 - sp, 24]]) {
         ctx.beginPath();
         ctx.moveTo(x, y - r);
         ctx.quadraticCurveTo(x, y, x + r, y);
@@ -887,6 +963,14 @@
         ctx.quadraticCurveTo(x, y, x, y - r);
         ctx.fill();
       }
+      // Cute floating pink heart
+      const hx = 1015, hy = 370 - Math.abs(sp) * 1.4, hs = 26;
+      ctx.fillStyle = "#ff7c98";
+      ctx.beginPath();
+      ctx.moveTo(hx, hy + hs * 0.7);
+      ctx.bezierCurveTo(hx - hs * 1.2, hy - hs * 0.2, hx - hs * 0.6, hy - hs * 1.15, hx, hy - hs * 0.35);
+      ctx.bezierCurveTo(hx + hs * 0.6, hy - hs * 1.15, hx + hs * 1.2, hy - hs * 0.2, hx, hy + hs * 0.7);
+      ctx.fill();
     } else if (expr === "sleepy") {
       ctx.font = "bold 74px sans-serif";
       ctx.fillStyle = "rgba(110, 148, 198, 0.85)";
@@ -1125,10 +1209,10 @@
         drawFrontHead(frontAlpha, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, browMode);
       }
       if (trBlend > 0.01) {
-        drawSideHead(trBlend, "turnRight", true, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked);
+        drawSideHead(trBlend, "turnRight", true, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked, browMode);
       }
       if (tlBlend > 0.01) {
-        drawSideHead(tlBlend, "turnLeft", false, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked);
+        drawSideHead(tlBlend, "turnLeft", false, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked, browMode);
       }
 
       if (state.eating) {

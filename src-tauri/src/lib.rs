@@ -61,49 +61,27 @@ struct AppState {
     store_path: PathBuf,
 }
 
-/// Keep settings in one user-specific location across executable updates.
-/// Import the legacy portable store when the shared store does not exist yet.
+/// Resolve portable data directory next to the executable first (true green/portable app),
+/// falling back to system app_data_dir only if the executable directory is read-only.
 fn resolve_portable_store_path(app: &tauri::App) -> PathBuf {
-    let portable_store = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(|dir| dir.join("pet_data").join("pet_desktop_store.json")));
-
-    if let Ok(data_dir) = app.path().app_data_dir() {
-        if fs::create_dir_all(&data_dir).is_ok() {
-            let shared_store = data_dir.join("pet_desktop_store.json");
-            if !shared_store.exists() {
-                if let Some(legacy) = portable_store.as_ref() {
-                    if let Ok(data) = fs::read(legacy) {
-                        if serde_json::from_slice::<serde_json::Value>(&data)
-                            .map(|value| value.is_object())
-                            .unwrap_or(false)
-                        {
-                            // A hard link creates the destination only if it does not exist.
-                            // Fall back to the portable store if migration cannot complete.
-                            let temp = data_dir.join(format!(
-                                ".pet-store-migration-{}-{}.tmp",
-                                std::process::id(),
-                                std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_nanos()
-                            ));
-                            let migrated = fs::write(&temp, &data)
-                                .and_then(|_| fs::hard_link(&temp, &shared_store))
-                                .is_ok();
-                            let _ = fs::remove_file(&temp);
-                            if !migrated && !shared_store.exists() {
-                                return legacy.clone();
-                            }
-                        }
-                    }
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let portable_dir = exe_dir.join("pet_data");
+            if fs::create_dir_all(&portable_dir).is_ok() {
+                let probe = portable_dir.join(".write_test");
+                if fs::write(&probe, b"ok").is_ok() {
+                    let _ = fs::remove_file(&probe);
+                    return portable_dir.join("pet_desktop_store.json");
                 }
             }
-            return shared_store;
         }
     }
-
-    portable_store.unwrap_or_else(|| PathBuf::from("pet_data").join("pet_desktop_store.json"))
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let _ = fs::create_dir_all(&data_dir);
+    data_dir.join("pet_desktop_store.json")
 }
 
 #[cfg(windows)]
