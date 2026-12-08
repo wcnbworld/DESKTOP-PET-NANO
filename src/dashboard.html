@@ -263,6 +263,27 @@
       font-size: 12px;
       padding: 2px 6px;
     }
+    .msg-sources {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed rgba(109, 143, 99, 0.35);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .msg-sources a {
+      color: var(--sage-dark);
+      text-decoration: none;
+      background: rgba(109, 143, 99, 0.12);
+      padding: 2px 7px;
+      border-radius: 6px;
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .msg-sources a:hover { text-decoration: underline; }
     .toast {
       position: fixed;
       left: 50%;
@@ -297,6 +318,13 @@
     <!-- Tab 1: Chat -->
     <div id="tab-chat" class="panel active">
       <div id="chatBox" class="chat-box"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;">
+          <input id="chatWebSearchChk" type="checkbox" style="width:15px;height:15px;" />
+          <span>🌐 联网搜索（实时检索资料）</span>
+        </label>
+        <span id="chatSearchStatus" style="font-size:12px;color:var(--sage-dark);"></span>
+      </div>
       <div class="chat-input-row">
         <textarea id="chatInput" rows="2" placeholder="和桌面上的她聊点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
         <div style="display:flex;flex-direction:column;gap:6px;">
@@ -378,6 +406,13 @@
           <input id="wanderChk" type="checkbox" />
         </div>
         <div class="row">
+          <span>跳跃平均间隔</span>
+          <div class="range-wrap">
+            <input id="wanderIntervalRange" type="range" min="4" max="60" step="2" />
+            <span id="wanderIntervalVal" class="range-val">10秒</span>
+          </div>
+        </div>
+        <div class="row">
           <span>贴边自动吸附（拖到屏幕左右边缘探头）</span>
           <input id="edgeSnapChk" type="checkbox" />
         </div>
@@ -425,6 +460,26 @@
           <input id="apiModel" type="text" placeholder="gemini-4-hydrogen / deepseek-chat / gpt-4o-mini" />
         </div>
         <button id="saveApiBtn" class="btn">保存接口配置</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">联网搜索（复用 Google Gemini Key 或 Tavily）</div>
+        <div class="row">
+          <span>默认开启联网搜索</span>
+          <input id="webSearchEnabledChk" type="checkbox" />
+        </div>
+        <div class="field" style="margin-top:8px;">
+          <label for="webSearchBackend">搜索服务</label>
+          <select id="webSearchBackend">
+            <option value="gemini">Google Gemini 原生联网（推荐，直接复用上方 Key）</option>
+            <option value="tavily">Tavily 通用搜索（需填独立 Tavily Key）</option>
+          </select>
+        </div>
+        <div class="field" id="tavilyKeyField" style="display:none;">
+          <label for="tavilyApiKey">Tavily API Key</label>
+          <input id="tavilyApiKey" type="password" placeholder="tvly-..." />
+        </div>
+        <button id="saveWebSearchBtn" class="btn">保存联网设置</button>
       </div>
     </div>
   </div>
