@@ -406,15 +406,15 @@
         <div class="field">
           <label for="apiProvider">快捷预设</label>
           <select id="apiProvider">
-            <option value="openai">OpenAI</option>
+            <option value="gemini">Google Gemini (默认 4-hydrogen)</option>
             <option value="deepseek">DeepSeek</option>
-            <option value="gemini">Google Gemini (OpenAI 兼容)</option>
+            <option value="openai">OpenAI</option>
             <option value="custom">自定义兼容接口</option>
           </select>
         </div>
         <div class="field">
           <label for="apiBaseUrl">Base URL</label>
-          <input id="apiBaseUrl" type="text" placeholder="https://api.openai.com/v1" />
+          <input id="apiBaseUrl" type="text" placeholder="https://generativelanguage.googleapis.com/v1beta/openai" />
         </div>
         <div class="field">
           <label for="apiKey">API Key</label>
@@ -422,7 +422,7 @@
         </div>
         <div class="field">
           <label for="apiModel">Model 名称</label>
-          <input id="apiModel" type="text" placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash" />
+          <input id="apiModel" type="text" placeholder="gemini-4-hydrogen / deepseek-chat / gpt-4o-mini" />
         </div>
         <button id="saveApiBtn" class="btn">保存接口配置</button>
       </div>

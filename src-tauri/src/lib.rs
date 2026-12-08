@@ -198,12 +198,24 @@ fn emit_pet_event(app: tauri::AppHandle, event: String, payload: String) {
     let _ = app.emit(&event, payload);
 }
 
+fn format_err_chain(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut cur = err.source();
+    while let Some(src) = cur {
+        out.push_str(" | cause: ");
+        out.push_str(&src.to_string());
+        cur = src.source();
+    }
+    out
+}
+
 #[tauri::command]
 async fn ai_chat_request(req: AiProxyRequest) -> Result<AiProxyResponse, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format_err_chain(&e))?;
     let mut builder = client.post(&req.url);
     for (k, v) in req.headers {
         builder = builder.header(k, v);
@@ -212,9 +224,9 @@ async fn ai_chat_request(req: AiProxyRequest) -> Result<AiProxyResponse, String>
         .body(req.body)
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format_err_chain(&e))?;
     let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let body = resp.text().await.map_err(|e| format_err_chain(&e))?;
     Ok(AiProxyResponse { status, body })
 }
 

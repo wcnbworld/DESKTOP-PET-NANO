@@ -24,10 +24,10 @@
       prompt: "你是住在用户电脑桌面上的可爱桌宠少女“麦穗”，戴着麦穗发夹和豆绿色蝴蝶结。说话自然、简短、有陪伴感，偶尔有点小脾气但很关心主人。回复控制在 1-3 句以内，适合桌宠气泡显示。",
     },
     api: {
-      provider: "openai",
-      baseUrl: "https://api.openai.com/v1",
+      provider: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
       apiKey: "",
-      model: "gpt-4o-mini",
+      model: "gemini-4-hydrogen",
     },
     memories: [],
     chatHistory: [],
@@ -330,6 +330,10 @@
     }
     state.expr = expr;
     state.exprUntil = state.t + duration;
+    if (!state.dock && (expr === "happy" || expr === "angry" || expr === "impatient")) {
+      state.stance = "front";
+      state.stanceHoldUntil = state.t + duration + 0.6;
+    }
     if (line) showBubble(line);
   }
 
@@ -596,41 +600,69 @@
     // 1. Base head (hair, face, sclera)
     ctx.drawImage(baseImg, s.x, s.y, s.w, s.h);
 
-    if (expr === "happy" && s.scleraBoxes) {
-      // Paint skin over sclera boxes and draw happy arcs
-      for (const box of s.scleraBoxes) {
+    if ((expr === "happy" || blinkAmt > 0.86) && s.scleraBoxes) {
+      // Cover both sclera and baked upper eyelash outline cleanly with matched skin tone
+      const isRightSide = sideKey === "turnRight";
+      for (let i = 0; i < s.scleraBoxes.length; i++) {
+        const box = s.scleraBoxes[i];
+        const rx = box.rx * 1.26;
+        const ry = box.ry * 1.24;
+        const cy = box.cy - 10;
+
         ctx.save();
-        ctx.fillStyle = "#fce7d6";
+        const grad = ctx.createRadialGradient(box.cx, cy, Math.min(rx, ry) * 0.55, box.cx, cy, Math.max(rx, ry) * 1.08);
+        grad.addColorStop(0, "rgba(252, 231, 218, 1)");
+        grad.addColorStop(0.84, "rgba(252, 231, 218, 1)");
+        grad.addColorStop(1, "rgba(252, 231, 218, 0)");
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.ellipse(box.cx, box.cy, box.rx * 1.04, box.ry * 1.04, 0, 0, Math.PI * 2);
+        ctx.ellipse(box.cx, cy, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = "#1a1310";
-        ctx.lineWidth = 15;
+        const halfW = box.rx * 0.84;
+        const isLeftEye = i === 1;
         ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(box.cx - box.rx * 0.78, box.cy + 14);
-        ctx.quadraticCurveTo(box.cx, box.cy - box.ry * 0.56, box.cx + box.rx * 0.78, box.cy + 14);
-        ctx.stroke();
-        ctx.restore();
-      }
-      return;
-    }
+        ctx.lineJoin = "round";
 
-    if (blinkAmt > 0.86 && s.scleraBoxes) {
-      for (const box of s.scleraBoxes) {
-        ctx.save();
-        ctx.fillStyle = "#fce7d6";
-        ctx.beginPath();
-        ctx.ellipse(box.cx, box.cy, box.rx * 1.05, box.ry * 1.05, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#171210";
-        ctx.lineWidth = 14;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(box.cx - box.rx * 0.8, box.cy + 14);
-        ctx.quadraticCurveTo(box.cx, box.cy + 30, box.cx + box.rx * 0.8, box.cy + 12);
-        ctx.stroke();
+        if (expr === "happy") {
+          // Warm dark-brown smiling line with gently upturned outer corner
+          ctx.strokeStyle = "#3e2a22";
+          ctx.lineWidth = 12;
+          ctx.beginPath();
+          if (!isLeftEye) {
+            ctx.moveTo(box.cx - halfW - 6, box.cy - 4);
+            ctx.quadraticCurveTo(box.cx, box.cy - 28, box.cx + halfW * 0.9, box.cy + 6);
+          } else {
+            ctx.moveTo(box.cx - halfW * 0.9, box.cy + 6);
+            ctx.quadraticCurveTo(box.cx, box.cy - 28, box.cx + halfW + 6, box.cy - 4);
+          }
+          ctx.stroke();
+
+          // Soft upper eyelid crease
+          ctx.strokeStyle = "rgba(125, 84, 68, 0.55)";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(box.cx - halfW * 0.55, box.cy - 26);
+          ctx.quadraticCurveTo(box.cx, box.cy - 36, box.cx + halfW * 0.55, box.cy - 26);
+          ctx.stroke();
+        } else {
+          // Pure-black gentle closed eyelid for blink
+          ctx.strokeStyle = "#181210";
+          ctx.lineWidth = 12;
+          ctx.beginPath();
+          ctx.moveTo(box.cx - halfW, box.cy + 2);
+          ctx.quadraticCurveTo(box.cx, box.cy + 20, box.cx + halfW, box.cy + 2);
+          ctx.stroke();
+
+          // Outer lash flick
+          const dir = (isRightSide ? i === 1 : i === 0) ? (i === 1 ? 1 : -1) : (i === 1 ? 1 : -1);
+          const outX = dir > 0 ? box.cx + halfW : box.cx - halfW;
+          ctx.lineWidth = 7.5;
+          ctx.beginPath();
+          ctx.moveTo(outX, box.cy + 2);
+          ctx.lineTo(outX + dir * 12, box.cy - 8);
+          ctx.stroke();
+        }
         ctx.restore();
       }
       return;

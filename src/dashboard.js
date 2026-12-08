@@ -19,10 +19,10 @@
       prompt: "你是住在用户电脑桌面上的可爱桌宠少女“麦穗”，戴着麦穗发夹和豆绿色蝴蝶结。说话自然、简短、有陪伴感，偶尔有点小脾气但很关心主人。回复控制在 1-3 句以内，适合桌宠气泡显示。",
     },
     api: {
-      provider: "openai",
-      baseUrl: "https://api.openai.com/v1",
+      provider: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
       apiKey: "",
-      model: "gpt-4o-mini",
+      model: "gemini-4-hydrogen",
     },
     memories: [],
     chatHistory: [],
@@ -31,7 +31,7 @@
   const PROVIDER_PRESETS = {
     openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
     deepseek: { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
-    gemini: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+    gemini: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-4-hydrogen" },
   };
 
   let store = structuredClone(DEFAULT_STORE);
@@ -192,20 +192,35 @@
 
       const base = store.api.baseUrl.replace(/\/+$/, "");
       const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
-      const resp = await invoke("ai_chat_request", {
-        req: {
-          url,
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${store.api.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: store.api.model || "gpt-4o-mini",
-            messages,
-            temperature: 0.8,
-          }),
-        },
-      });
+      const reqHeaders = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${store.api.apiKey}`,
+      };
+      const reqBody = JSON.stringify((() => {
+        const model = store.api.model || "gemini-4-hydrogen";
+        const payload = { model, messages, temperature: 0.8 };
+        if (url.includes("generativelanguage.googleapis.com") && model.startsWith("gemini-")) {
+          const noThinking = model === "gemini-2.5-flash-lite";
+          payload.reasoning_effort = noThinking ? "none" : "low";
+          payload.max_tokens = noThinking ? 4096 : 8192;
+        }
+        return payload;
+      })());
+
+      let resp;
+      try {
+        resp = await invoke("ai_chat_request", {
+          req: { url, headers: reqHeaders, body: reqBody },
+        });
+      } catch (rustErr) {
+        // Fallback to Chromium/WebView2 native network stack (shares Edge TLS/DNS/proxy)
+        try {
+          const fr = await fetch(url, { method: "POST", headers: reqHeaders, body: reqBody });
+          resp = { status: fr.status, body: await fr.text() };
+        } catch (_) {
+          throw new Error(typeof rustErr === "string" ? rustErr : (rustErr?.message || String(rustErr)));
+        }
+      }
 
       if (resp.status < 200 || resp.status >= 300) {
         throw new Error(`HTTP ${resp.status}: ${resp.body.slice(0, 180)}`);
