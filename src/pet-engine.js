@@ -119,6 +119,11 @@
     hop: null,
     nextWanderAt: 6.5,
 
+    // Tap cycle & cooldown (1:1 Android v0.2.286)
+    recentTapTimes: [],
+    tapCycleIndex: 0,
+    impatientCooldownUntil: 0,
+
     // Bubble & menu
     bubbleOpen: false,
     bubbleTimer: null,
@@ -161,6 +166,30 @@
     popout: [
       "咻——我又跳出来啦！",
       "活动一下筋骨，继续陪你！",
+    ],
+    disgust: [
+      "切……你这是什么眼神呀～",
+      "无语住了，先让我冷静一下。",
+    ],
+    wink: [
+      "嘿嘿，这是只给你的小秘密～",
+      "眨一下眼，好运就会来哦！",
+    ],
+    nod: [
+      "嗯嗯，我都记下啦！",
+      "没问题，交给我吧～",
+    ],
+    shake: [
+      "才不是那样呢！",
+      "不行不行，这个可不能答应哦。",
+    ],
+    surprised: [
+      "哇！吓我一跳！",
+      "真的吗？这也太让人意外啦！",
+    ],
+    shy: [
+      "唔……别一直盯着我看嘛……",
+      "突然夸我，会不好意思的啦……",
     ],
     sleepy: [
       "呼……夜深了，你也早点休息哦……",
@@ -511,6 +540,47 @@
     ctx.restore();
   }
 
+  function drawHalfClosedEyelid(lidY, tilt, isLeftEye, alpha) {
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const xStart = isLeftEye ? 694 : 334;
+    const xEnd = isLeftEye ? 890 : 514;
+    const yStart = isLeftEye ? lidY + tilt : lidY - tilt;
+    const yEnd = isLeftEye ? lidY - tilt : lidY + tilt;
+
+    // Main dark-brown upper lash line
+    ctx.strokeStyle = `rgba(50, 32, 26, ${alpha})`;
+    ctx.lineWidth = 12.5;
+    ctx.beginPath();
+    ctx.moveTo(xStart, yStart);
+    ctx.lineTo(xEnd, yEnd);
+    ctx.stroke();
+
+    // Outer eyelash flick
+    ctx.lineWidth = 7.5;
+    ctx.beginPath();
+    if (!isLeftEye) {
+      ctx.moveTo(xStart, yStart);
+      ctx.lineTo(xStart - 16, yStart - 10);
+    } else {
+      ctx.moveTo(xEnd, yEnd);
+      ctx.lineTo(xEnd + 16, yEnd - 10);
+    }
+    ctx.stroke();
+
+    // Soft upper eyelid crease above the lowered lid
+    ctx.strokeStyle = `rgba(125, 86, 72, ${alpha * 0.49})`;
+    ctx.lineWidth = 3.8;
+    const cStart = isLeftEye ? 724 : 368;
+    const cEnd = isLeftEye ? 848 : 484;
+    ctx.beginPath();
+    ctx.moveTo(cStart, lidY - 23);
+    ctx.lineTo(cEnd, lidY - 23);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawCustomEyebrows(mode, alpha) {
     ctx.save();
     ctx.lineCap = "round";
@@ -529,6 +599,12 @@
       ctx.lineTo(512, 684);
       ctx.moveTo(846, 636);
       ctx.lineTo(702, 684);
+    } else if (mode === 3) {
+      // Disgust asymmetric brows
+      ctx.moveTo(372, 660);
+      ctx.lineTo(504, 654);
+      ctx.moveTo(710, 656);
+      ctx.lineTo(842, 640);
     }
     ctx.stroke();
     ctx.restore();
@@ -551,7 +627,28 @@
   }
 
   // Exact Android drawFrontHead (13 layers + 2.5D parallax + eye perspective + pure-black blink + happy flat eyes)
-  function drawFrontHead(alpha, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, browMode) {
+  function drawOpenMouth(cx, cy, open, alpha) {
+    const rx = 18 + open * 15;
+    const ry = 8 + open * 22;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgb(188, 92, 92)";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + ry * 0.275, rx, ry * 0.725, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgb(242, 148, 148)";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + ry * 0.52, rx * 0.65, ry * 0.40, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgb(108, 66, 56)";
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + ry * 0.275, rx, ry * 0.725, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFrontHead(alpha, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, openR, openL, isClosedR, isClosedL, isHappy, browMode, mouthOpen = 0, lidTilt = 0, browY = 0) {
     const gazeShiftX = state.currEyeX * 24;
     const gazeShiftY = state.currEyeY * 16;
     const px = state.currHeadX * 32;
@@ -560,16 +657,29 @@
     const eyePerspL = 1 - state.currHeadX * 0.10;
     const rad = (totalAngleDeg * Math.PI) / 180;
 
+    const halfR = !isClosedR && openR < 0.96;
+    const halfL = !isClosedL && openL < 0.96;
+    const lidYR = 696 + (1 - openR) * 132;
+    const lidYL = 696 + (1 - openL) * 136;
+    const tiltR = lidTilt * Math.min(1, (1 - openR) * 2.5);
+    const tiltL = lidTilt * Math.min(1, (1 - openL) * 2.5);
+
     for (const l of manifest.layers) {
       const img = images.get(l.id);
       if (!img) continue;
       const id = l.id;
 
       // Hide white sclera & blue iris completely when closed -> pure-black blinking & clean happy eyes!
-      if ((id === "04_eye_white_R" || id === "05_eye_iris_R" || id === "07_eye_white_L" || id === "08_eye_iris_L") && isClosed) {
+      if ((id === "04_eye_white_R" || id === "05_eye_iris_R") && isClosedR) continue;
+      if ((id === "07_eye_white_L" || id === "08_eye_iris_L") && isClosedL) continue;
+      if (id === "10_eyebrows" && browMode !== 0) continue;
+
+      if (id === "03_mouth" && (state.eating || mouthOpen > 0.08)) {
+        if (!state.eating && mouthOpen > 0.08) {
+          ctx.save(); ctx.globalAlpha = alpha; ctx.translate(ox, oy); ctx.scale(fitScale * squashX, fitScale * squashY); ctx.translate(0, manifest.canvasH * 0.12); ctx.rotate(rad); ctx.translate(-manifest.canvasW * 0.5, -manifest.canvasH * 0.62 + breath * 4); ctx.translate(px * 0.45, py * 0.40); drawOpenMouth(595, 892, mouthOpen, alpha); ctx.restore();
+        }
         continue;
       }
-      if (id === "03_mouth" && state.eating) continue;
 
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -589,7 +699,7 @@
       } else if (id.startsWith("04_") || id.startsWith("05_") || id.startsWith("06_") || id.startsWith("07_") || id.startsWith("08_") || id.startsWith("09_")) {
         ctx.translate(px * 0.48, py * 0.42);
       } else if (id === "10_eyebrows") {
-        ctx.translate(px * 0.52, py * 0.48);
+        ctx.translate(px * 0.52, py * 0.48 + browY);
       } else if (id === "11_front_hair") {
         ctx.translate(px * 0.30, py * 0.25);
       } else if (id === "12_bow") {
@@ -604,10 +714,23 @@
         ctx.translate(-l.pivotX, -l.pivotY);
       }
 
-      if (id === "10_eyebrows" && browMode !== 0) {
-        drawCustomEyebrows(browMode, alpha);
-        ctx.restore();
-        continue;
+      // Half-closed upper eyelid clipping (reveals exact shaded skin of 02_face_base above eyelid!)
+      if (halfR && (id === "04_eye_white_R" || id === "05_eye_iris_R" || id === "06_eyelash_R")) {
+        ctx.beginPath();
+        ctx.moveTo(280, lidYR - tiltR);
+        ctx.lineTo(560, lidYR + tiltR);
+        ctx.lineTo(560, 920);
+        ctx.lineTo(280, 920);
+        ctx.closePath();
+        ctx.clip();
+      } else if (halfL && (id === "07_eye_white_L" || id === "08_eye_iris_L" || id === "09_eyelash_L")) {
+        ctx.beginPath();
+        ctx.moveTo(650, lidYL + tiltL);
+        ctx.lineTo(940, lidYL - tiltL);
+        ctx.lineTo(940, 920);
+        ctx.lineTo(650, 920);
+        ctx.closePath();
+        ctx.clip();
       }
 
       if (id === "05_eye_iris_R" || id === "08_eye_iris_L") {
@@ -618,7 +741,6 @@
         const cx = isR ? 440 : 774;
         const cy = isR ? 775 : 778;
         const persp = isR ? eyePerspR : eyePerspL;
-        // Clamp upward gaze slightly tighter so iris stays naturally nested under upper lash
         const gy = clamp(gazeShiftY, -11, 15);
         const gx = clamp(gazeShiftX, -22, 22);
 
@@ -630,10 +752,8 @@
             eyeMaskCanvas.height = mh;
           }
           eyeMaskCtx.clearRect(0, 0, mw, mh);
-          // 1) Draw exact sclera silhouette as mask
           eyeMaskCtx.globalCompositeOperation = "source-over";
           eyeMaskCtx.drawImage(whiteImg, 0, 0, mw, mh);
-          // 2) Draw shifted & perspective-scaled iris strictly INSIDE the sclera pixels
           eyeMaskCtx.globalCompositeOperation = "source-in";
           eyeMaskCtx.save();
           eyeMaskCtx.translate(cx - whiteLayer.x, cy - whiteLayer.y);
@@ -649,12 +769,12 @@
         ctx.translate(cx, cy);
         ctx.scale(persp, 1);
         ctx.translate(-cx + gx, -cy + gy);
-      } else if (id === "06_eyelash_R" && isClosed) {
+      } else if (id === "06_eyelash_R" && isClosedR) {
         if (isHappy) drawHappyFlatEye(440, 782, 68, false, alpha);
         else drawBlackClosedEye(440, 784, 68, false, alpha);
         ctx.restore();
         continue;
-      } else if (id === "09_eyelash_L" && isClosed) {
+      } else if (id === "09_eyelash_L" && isClosedL) {
         if (isHappy) drawHappyFlatEye(774, 785, 68, true, alpha);
         else drawBlackClosedEye(774, 787, 68, true, alpha);
         ctx.restore();
@@ -663,15 +783,45 @@
 
       ctx.drawImage(img, l.x, l.y, l.w, l.h);
 
-      // Extra happy blush boost on face_base (exact Android coords)
+      // Draw crisp half-closed upper eyelid lash line outside clip
+      if (id === "06_eyelash_R" && halfR) {
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(ox, oy);
+        ctx.scale(fitScale * squashX, fitScale * squashY);
+        ctx.translate(0, manifest.canvasH * 0.12);
+        ctx.rotate(rad);
+        ctx.translate(-manifest.canvasW * 0.5 + px * 0.48, -manifest.canvasH * 0.62 + breath * 4 + py * 0.42);
+        drawHalfClosedEyelid(lidYR, tiltR, false, alpha);
+      } else if (id === "09_eyelash_L" && halfL) {
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(ox, oy);
+        ctx.scale(fitScale * squashX, fitScale * squashY);
+        ctx.translate(0, manifest.canvasH * 0.12);
+        ctx.rotate(rad);
+        ctx.translate(-manifest.canvasW * 0.5 + px * 0.48, -manifest.canvasH * 0.62 + breath * 4 + py * 0.42);
+        drawHalfClosedEyelid(lidYL, tiltL, true, alpha);
+      }
+
+      // Soft dual-layer blush boost on face_base (1:1 Android v0.2.286)
       if (id === "02_face_base" && state.blushBoost > 0.02 && store.settings.expressions) {
-        ctx.fillStyle = `rgba(255, 138, 138, ${state.blushBoost * 0.37 * alpha})`;
-        ctx.beginPath();
-        ctx.ellipse(370, 862.5, 75, 37.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(840, 862.5, 75, 37.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const aOuter = Math.min(0.28, state.blushBoost * 0.22) * alpha;
+        const aInner = Math.min(0.35, state.blushBoost * 0.27) * alpha;
+        ctx.fillStyle = `rgba(255, 138, 142, ${aOuter})`;
+        ctx.beginPath(); ctx.ellipse(372, 863, 84, 45, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(838, 863, 84, 45, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 118, 126, ${aInner})`;
+        ctx.beginPath(); ctx.ellipse(373, 863.5, 55, 28.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(837, 863.5, 55, 28.5, 0, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Draw custom expressive eyebrows cleanly over bangs (anime peek-through style)
+      if (id === "11_front_hair" && browMode !== 0) {
+        ctx.translate(px * 0.22, py * 0.23 + browY);
+        drawCustomEyebrows(browMode, alpha * 0.92);
       }
 
       ctx.restore();
@@ -679,7 +829,7 @@
   }
 
   // Exact Android drawSideHead (3-layer gaze stack + subtle head follow + matched skin cover when closed)
-  function drawSideHead(alpha, sideKey, isRightSide, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, sideFollow, browMode = 0) {
+  function drawSideHead(alpha, sideKey, isRightSide, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, sideFollow) {
     const s = manifest[sideKey];
     const baseImg = images.get(`${sideKey}_base`);
     const closedImg = images.get(`${sideKey}_closed`);
@@ -746,82 +896,6 @@
       if (lashImg) {
         ctx.drawImage(lashImg, s.x, s.y, s.w, s.h);
       }
-
-      // 4. Impatient half-lidded droop (classic unimpressed stare)
-      if (browMode === 1 && store.settings.expressions && s.scleraBoxes && s.scleraBoxes.length >= 2) {
-        for (const sb of s.scleraBoxes) {
-          const lidY = sb.cy - sb.ry * 0.12;
-          ctx.save();
-          ctx.beginPath();
-          ctx.ellipse(sb.cx, sb.cy + 2, sb.rx * 1.04, sb.ry * 1.02, 0, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.fillStyle = "rgb(252, 228, 213)";
-          ctx.fillRect(sb.cx - sb.rx * 1.15, sb.cy - sb.ry * 1.2, sb.rx * 2.3, (lidY - (sb.cy - sb.ry * 1.2)));
-          ctx.strokeStyle = "#3b2620";
-          ctx.lineWidth = 10;
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(sb.cx - sb.rx * 0.92, lidY);
-          ctx.lineTo(sb.cx + sb.rx * 0.92, lidY);
-          ctx.stroke();
-          ctx.restore();
-        }
-      }
-    }
-
-    // 5. Soft radial blush boost during happy / angry expressions
-    if (state.blushBoost > 0.02 && store.settings.expressions && s.eyes && s.eyes.length >= 2) {
-      const e0 = s.eyes[0];
-      const e1 = s.eyes[1];
-      const cheeks = isRightSide
-        ? [[e0.x - 10, e0.y + 92, 82, 42], [e1.x + 8, e1.y + 90, 62, 36]]
-        : [[e0.x - 8, e0.y + 90, 62, 36], [e1.x + 10, e1.y + 92, 82, 42]];
-      const boostAlpha = state.blushBoost * 0.42 * alpha;
-      for (const [bx, by, rx, ry] of cheeks) {
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.scale(1, ry / rx);
-        const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
-        grad.addColorStop(0, `rgba(255, 118, 128, ${boostAlpha})`);
-        grad.addColorStop(1, "rgba(255, 118, 128, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, rx, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-
-    // 6. Side-head expressive eyebrows (impatient furrowed / angry V-brows)
-    if (browMode > 0 && store.settings.expressions && s.eyes && s.eyes.length >= 2) {
-      const e0 = s.eyes[0];
-      const e1 = s.eyes[1];
-      ctx.save();
-      ctx.strokeStyle = "#4e332b";
-      ctx.lineCap = "round";
-      ctx.lineWidth = browMode === 2 ? 12 : 9.5;
-      const w0 = isRightSide ? 62 : 44;
-      const w1 = isRightSide ? 44 : 62;
-      const y0 = e0.y - 104;
-      const y1 = e1.y - 104;
-      if (browMode === 2) {
-        // Angry sharp V-brows slanting inward toward nose bridge
-        ctx.beginPath();
-        ctx.moveTo(e0.x - w0, y0 - 16);
-        ctx.quadraticCurveTo(e0.x, y0 - 2, e0.x + w0 * 0.85, y0 + 20);
-        ctx.moveTo(e1.x + w1, y1 - 16);
-        ctx.quadraticCurveTo(e1.x, y1 - 2, e1.x - w1 * 0.85, y1 + 20);
-        ctx.stroke();
-      } else {
-        // Impatient slightly furrowed flat-angled brows
-        ctx.beginPath();
-        ctx.moveTo(e0.x - w0, y0 - 4);
-        ctx.quadraticCurveTo(e0.x, y0 + 6, e0.x + w0 * 0.85, y0 + 8);
-        ctx.moveTo(e1.x + w1, y1 - 4);
-        ctx.quadraticCurveTo(e1.x, y1 + 6, e1.x - w1 * 0.85, y1 + 8);
-        ctx.stroke();
-      }
-      ctx.restore();
     }
 
     ctx.restore();
@@ -837,7 +911,7 @@
     ctx.translate(-manifest.canvasW * 0.5, -manifest.canvasH * 0.62 + breath * 4);
 
     // Exact mouth center (595, 892) in 1351x1164 canvas
-    const mouthX = 595 + (state.currRightBlend * 295) - (state.currLeftBlend * 125);
+    const mouthX = 595;
     const mouthY = 892;
     let cx = mouthX, cy = mouthY, scale = 1.0, alpha = 1.0;
 
@@ -940,7 +1014,7 @@
       ctx.moveTo(-s, s * 0.25); ctx.quadraticCurveTo(-s * 0.25, s * 0.25, -s * 0.25, s);
       ctx.moveTo(s, s * 0.25); ctx.quadraticCurveTo(s * 0.25, s * 0.25, s * 0.25, s);
       ctx.stroke();
-    } else if (expr === "impatient") {
+    } else if (expr === "impatient" || expr === "disgust") {
       ctx.translate(940, 440 + Math.sin(state.t * 5) * 8);
       ctx.fillStyle = "#76c6f5";
       ctx.strokeStyle = "#3578a8";
@@ -951,7 +1025,7 @@
       ctx.bezierCurveTo(-34, 42, -34, -4, 0, -48);
       ctx.fill();
       ctx.stroke();
-    } else if (expr === "happy") {
+    } else if (expr === "happy" || expr === "shy" || expr === "wink" || expr === "surprised") {
       const sp = Math.sin(state.t * 6) * 12;
       ctx.fillStyle = "#ffd15c";
       for (const [x, y, r] of [[210, 320 + sp, 28], [1080, 290 - sp, 24]]) {
@@ -1002,28 +1076,112 @@
     const sleepy = state.expr === "sleepy";
     let exprP = 0, exprEnv = 0;
     let exprOffsetX = 0, exprOffsetY = 0, exprAngleZ = 0, exprSquashX = 0, exprSquashY = 0;
+    let exprHeadX = 0, exprHeadY = 0;
+    let exprEyeShiftX = 0, exprEyeShiftY = 0, exprMouthOpen = 0, exprBrowY = 0;
+    let exprEyeOpenR = 1, exprEyeOpenL = 1, exprLidTilt = 0;
     let isHappyEyes = false;
-    if (state.expr !== "neutral" && state.expr !== "sleepy") {
+    const faceFrontForExpr = state.eating || state.expr !== "neutral";
+    if (state.expr !== "neutral") {
       exprP = clamp((state.t - state.exprStart) / Math.max(0.1, state.exprDur), 0, 1);
       exprEnv = Math.sin(exprP * Math.PI);
+      const hold = Math.min(1, exprEnv * 1.45);
       if (state.expr === "happy") {
-        isHappyEyes = exprEnv > 0.22;
+        isHappyEyes = exprEnv > 0.18;
         exprAngleZ = Math.sin(exprP * Math.PI * 3) * 6.5 * exprEnv;
         exprOffsetY = -Math.abs(Math.sin(exprP * Math.PI * 2)) * 28;
         exprSquashX = 0.04 * exprEnv;
         exprSquashY = -0.03 * exprEnv;
       } else if (state.expr === "impatient") {
-        exprAngleZ = Math.sin(exprP * Math.PI * 6) * 5.2 * exprEnv;
-        exprOffsetY = -Math.abs(Math.sin(exprP * Math.PI * 4)) * 12;
+        exprEyeOpenR = 1 - 0.54 * hold;
+        exprEyeOpenL = 1 - 0.54 * hold;
+        exprLidTilt = 0;
+        exprAngleZ = Math.sin(exprP * Math.PI * 6) * 5.5 * exprEnv;
+        exprEyeShiftX = Math.sin(exprP * Math.PI * 2) * 0.82;
+        exprEyeShiftY = -0.22 * exprEnv;
+        exprMouthOpen = 0.16 * exprEnv;
+        exprOffsetY = -Math.abs(Math.sin(exprP * Math.PI * 4)) * 14;
       } else if (state.expr === "angry") {
+        exprEyeOpenR = 1 - 0.34 * hold;
+        exprEyeOpenL = 1 - 0.34 * hold;
+        exprLidTilt = 12 * hold;
         exprAngleZ = Math.sin(exprP * Math.PI * 10) * 7.5 * exprEnv;
         exprOffsetX = Math.sin(exprP * Math.PI * 12) * 14 * exprEnv;
         exprSquashX = 0.05 * exprEnv;
         exprSquashY = -0.04 * exprEnv;
+        exprMouthOpen = 0.42 * exprEnv;
+      } else if (state.expr === "disgust") {
+        exprEyeOpenR = 1 - 0.58 * hold;
+        exprEyeOpenL = 1 - 0.58 * hold;
+        exprLidTilt = -5 * hold;
+        exprEyeShiftX = -0.78 * exprEnv;
+        exprEyeShiftY = -0.22 * exprEnv;
+        exprAngleZ = 8.5 * exprEnv;
+        exprOffsetX = 18 * exprEnv;
+      } else if (state.expr === "wink") {
+        exprEyeOpenR = exprP > 0.12 && exprP < 0.84 ? 0 : 1;
+        exprEyeOpenL = 1 - 0.18 * exprEnv;
+        exprAngleZ = 8.5 * exprEnv;
+        exprHeadX = 0.38 * exprEnv;
+        exprBrowY = -10 * exprEnv;
+        exprMouthOpen = 0.32 * exprEnv;
+      } else if (state.expr === "nod") {
+        const down = Math.max(0, Math.sin(exprP * Math.PI * 4));
+        exprHeadY = down * 0.95;
+        exprOffsetY = down * 36;
+        exprSquashY = -down * 0.035;
+        exprSquashX = down * 0.025;
+        exprMouthOpen = 0.18 * exprEnv;
+      } else if (state.expr === "shake") {
+        const sWave = Math.sin(exprP * Math.PI * 5) * exprEnv;
+        exprHeadX = sWave * 1.15;
+        exprAngleZ = -sWave * 6.5;
+        exprEyeShiftX = -sWave * 0.45;
+        exprBrowY = 4 * exprEnv;
+      } else if (state.expr === "surprised") {
+        const hop = Math.sin(Math.min(1, exprP * 2.4) * Math.PI);
+        exprOffsetY = -hop * 55;
+        exprSquashY = hop * 0.075 - (1 - hop) * 0.02 * exprEnv;
+        exprSquashX = -hop * 0.05 + (1 - hop) * 0.02 * exprEnv;
+        exprBrowY = -22 * exprEnv;
+        exprMouthOpen = 0.90 * exprEnv;
+      } else if (state.expr === "shy") {
+        const shyHold = Math.min(1, exprEnv * 1.35);
+        exprEyeOpenR = 1 - 0.38 * shyHold;
+        exprEyeOpenL = 1 - 0.38 * shyHold;
+        exprLidTilt = -4 * shyHold;
+        exprAngleZ = -8.5 * exprEnv + Math.sin(exprP * Math.PI * 3.5) * 1.8 * exprEnv;
+        exprHeadY = 0.45 * exprEnv;
+        exprHeadX = -0.35 * exprEnv;
+        exprEyeShiftX = Math.sin(exprP * Math.PI * 2.6) * 0.65 * exprEnv;
+        exprEyeShiftY = 0.22 * exprEnv;
+        exprBrowY = 7 * exprEnv;
+      } else if (state.expr === "sleepy") {
+        if (exprP < 0.78) {
+          const dp = exprP / 0.78;
+          const droop = Math.sin(dp * Math.PI * 0.5);
+          exprEyeOpenR = 1 - droop;
+          exprEyeOpenL = 1 - droop;
+          exprLidTilt = -7 * droop;
+          exprHeadY = droop * 0.85;
+          exprOffsetY = droop * 28;
+          exprBrowY = droop * 9;
+        } else {
+          const wp = (exprP - 0.78) / 0.22;
+          const jerk = Math.sin(wp * Math.PI);
+          exprOffsetY = -jerk * 34;
+          exprAngleZ = -jerk * 5;
+          exprSquashY = jerk * 0.05;
+          exprSquashX = -jerk * 0.03;
+          exprBrowY = -jerk * 16;
+        }
       }
     }
     const isHappy = isHappyEyes;
-    const targetBlush = state.expr === "happy" ? exprEnv : (state.expr === "angry" ? exprEnv * 0.85 : 0);
+    const targetBlush = state.expr === "happy" ? exprEnv
+      : state.expr === "shy" ? exprEnv * 1.25
+      : state.expr === "angry" ? exprEnv * 0.90
+      : state.expr === "wink" ? exprEnv * 0.55
+      : 0;
     state.blushBoost = lerp(state.blushBoost, targetBlush, Math.min(1, dt * 12));
 
     // Occasionally switch idle facing naturally among front/left/right (like Android)
@@ -1052,7 +1210,7 @@
         }
       }
     } else {
-      state.blinkVal = sleepy ? 0 : 1;
+      state.blinkVal = 1;
       state.blinkPhase = 0;
     }
 
@@ -1093,12 +1251,14 @@
     }
 
     const eyeSpeed = state.eating ? 24 : hasLiveGaze ? 14 : 7.5;
-    state.currEyeX = lerp(state.currEyeX, clamp(mouseGazeX, -1, 1), Math.min(1, dt * eyeSpeed));
-    state.currEyeY = lerp(state.currEyeY, clamp(mouseGazeY, -1, 1), Math.min(1, dt * eyeSpeed));
+    const targetEyeX = faceFrontForExpr && (exprEyeShiftX !== 0 || exprEyeShiftY !== 0) ? exprEyeShiftX : mouseGazeX;
+    const targetEyeY = faceFrontForExpr && (exprEyeShiftX !== 0 || exprEyeShiftY !== 0) ? exprEyeShiftY : mouseGazeY;
+    state.currEyeX = lerp(state.currEyeX, clamp(targetEyeX, -1, 1), Math.min(1, dt * eyeSpeed));
+    state.currEyeY = lerp(state.currEyeY, clamp(targetEyeY, -1, 1), Math.min(1, dt * eyeSpeed));
 
     // Smooth 2.5D head parallax (no harsh side-head snapping on mouse move!)
-    const targetHeadX = store.settings.eyeTracking && !sleepy && !state.dock && state.idleFacing === "front" ? rawX * 0.45 : 0;
-    const targetHeadY = store.settings.eyeTracking && !sleepy && !state.dock ? rawY * 0.35 : 0;
+    const targetHeadX = (store.settings.eyeTracking && !sleepy && !state.dock && state.idleFacing === "front" && state.expr === "neutral" ? rawX * 0.45 : 0) + exprHeadX;
+    const targetHeadY = (store.settings.eyeTracking && !sleepy && !state.dock && state.expr === "neutral" ? rawY * 0.35 : 0) + exprHeadY;
     state.currHeadX = lerp(state.currHeadX, clamp(targetHeadX, -1.5, 1.5), Math.min(1, dt * 10));
     state.currHeadY = lerp(state.currHeadY, clamp(targetHeadY, -1.2, 1.2), Math.min(1, dt * 10));
 
@@ -1109,8 +1269,8 @@
     state.currEdgeBlend = lerp(state.currEdgeBlend, targetEdgeBlend, Math.min(1, dt * 11));
     state.edgeSlide = lerp(state.edgeSlide, targetEdgeSlide, Math.min(1, dt * 12));
 
-    const targetRightBlend = !state.eating && ((isDocked && state.dock.side === 0) || (!isDocked && state.idleFacing === "right")) ? 1 : 0;
-    const targetLeftBlend = !state.eating && targetRightBlend < 0.5 && ((isDocked && state.dock.side === 1) || (!isDocked && state.idleFacing === "left")) ? 1 : 0;
+    const targetRightBlend = !faceFrontForExpr && ((isDocked && state.dock.side === 0) || (!isDocked && state.idleFacing === "right")) ? 1 : 0;
+    const targetLeftBlend = !faceFrontForExpr && targetRightBlend < 0.5 && ((isDocked && state.dock.side === 1) || (!isDocked && state.idleFacing === "left")) ? 1 : 0;
     state.currRightBlend = lerp(state.currRightBlend, targetRightBlend, Math.min(1, dt * 12));
     state.currLeftBlend = lerp(state.currLeftBlend, targetLeftBlend, Math.min(1, dt * 12));
 
@@ -1198,21 +1358,25 @@
         totalAngleDeg = headAngleDeg + edgeAng * b;
       }
 
-      const isClosed = state.blinkVal < 0.22 || isHappy || sleepy;
-      const browMode = state.expr === "impatient" ? 1 : state.expr === "angry" ? 2 : 0;
+      const openR = isHappy ? 0 : clamp(state.blinkVal * exprEyeOpenR, 0, 1);
+      const openL = isHappy ? 0 : clamp(state.blinkVal * exprEyeOpenL, 0, 1);
+      const isClosedR = openR < 0.16 || isHappy;
+      const isClosedL = openL < 0.16 || isHappy;
+      const isClosed = isClosedR && isClosedL;
+      const browMode = state.expr === "impatient" ? 1 : state.expr === "angry" ? 2 : state.expr === "disgust" ? 3 : 0;
 
       const trBlend = state.currRightBlend;
       const tlBlend = state.currLeftBlend;
       const frontAlpha = Math.max(0, 1 - Math.max(trBlend, tlBlend));
 
       if (frontAlpha > 0.01) {
-        drawFrontHead(frontAlpha, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, browMode);
+        drawFrontHead(frontAlpha, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, openR, openL, isClosedR, isClosedL, isHappy, browMode, exprMouthOpen, exprLidTilt, exprBrowY);
       }
       if (trBlend > 0.01) {
-        drawSideHead(trBlend, "turnRight", true, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked, browMode);
+        drawSideHead(trBlend, "turnRight", true, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked);
       }
       if (tlBlend > 0.01) {
-        drawSideHead(tlBlend, "turnLeft", false, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked, browMode);
+        drawSideHead(tlBlend, "turnLeft", false, drawOriginX, drawOriginY, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, store.settings.eyeTracking && !sleepy && !isDocked);
       }
 
       if (state.eating) {
@@ -1333,19 +1497,32 @@
     }
 
     const now = state.t;
-    state.tapCount = now - state.lastTapAt < 1.35 ? state.tapCount + 1 : 1;
-    state.lastTapAt = now;
+    state.recentTapTimes = state.recentTapTimes.filter((ts) => now - ts <= 5.0);
+    state.recentTapTimes.push(now);
 
     state.bowVel += (Math.random() - 0.5) * 65;
     state.wheatVel += (Math.random() - 0.5) * 70;
 
-    if (state.tapCount >= 7) {
-      triggerExpression("angry", 2.1, pick(VOICE_LINES.angry));
-      state.tapCount = 0;
-    } else if (state.tapCount >= 4) {
-      triggerExpression("impatient", 1.9, pick(VOICE_LINES.impatient));
+    if (now < state.impatientCooldownUntil && state.recentTapTimes.length >= 2) {
+      triggerExpression("angry", 2.2, pick(VOICE_LINES.angry));
+      state.impatientCooldownUntil = 0;
+      state.recentTapTimes = [];
+      return;
+    }
+    if (state.recentTapTimes.length >= 4) {
+      triggerExpression("impatient", 2.0, pick(VOICE_LINES.impatient));
+      state.impatientCooldownUntil = now + 12.0;
+      state.recentTapTimes = [];
+      return;
+    }
+    const cycle = ["happy", "wink", "shy", "surprised", "eat", "disgust", "nod", "shake"];
+    const next = cycle[state.tapCycleIndex % cycle.length];
+    state.tapCycleIndex++;
+    if (next === "eat") {
+      startEating();
     } else {
-      triggerExpression("happy", 1.65, pick(VOICE_LINES.happy));
+      const dur = next === "shy" ? 2.5 : next === "disgust" ? 2.0 : 1.75;
+      triggerExpression(next, dur, pick(VOICE_LINES[next] || VOICE_LINES.happy));
     }
   }
 
@@ -1445,22 +1622,40 @@
       else if (cmd === "dockLeft") dockToSide(0, "head");
       else if (cmd === "dockRight") dockToSide(1, "head");
       else if (cmd === "eat") startEating();
-      else if (cmd === "happy") triggerExpression("happy", 1.65, pick(VOICE_LINES.happy));
-      else if (cmd === "impatient") triggerExpression("impatient", 1.9, pick(VOICE_LINES.impatient));
-      else if (cmd === "angry") triggerExpression("angry", 3.0, pick(VOICE_LINES.angry));
-      else if (cmd === "sleepy") triggerExpression("sleepy", 4.0, pick(VOICE_LINES.sleepy));
+      else if (cmd === "happy") triggerExpression("happy", 1.75, pick(VOICE_LINES.happy));
+      else if (cmd === "impatient") triggerExpression("impatient", 2.0, pick(VOICE_LINES.impatient));
+      else if (cmd === "disgust") triggerExpression("disgust", 2.0, pick(VOICE_LINES.disgust));
+      else if (cmd === "angry") triggerExpression("angry", 2.2, pick(VOICE_LINES.angry));
+      else if (cmd === "sleepy") triggerExpression("sleepy", 3.4, pick(VOICE_LINES.sleepy));
+      else if (cmd === "wink") triggerExpression("wink", 1.5, pick(VOICE_LINES.wink));
+      else if (cmd === "nod") triggerExpression("nod", 1.6, pick(VOICE_LINES.nod));
+      else if (cmd === "shake") triggerExpression("shake", 1.7, pick(VOICE_LINES.shake));
+      else if (cmd === "surprised") triggerExpression("surprised", 1.65, pick(VOICE_LINES.surprised));
+      else if (cmd === "shy") triggerExpression("shy", 2.6, pick(VOICE_LINES.shy));
     });
 
     await listen("pet-reply", (ev) => {
       const text = String(ev.payload || "").trim();
       if (!text) return;
-      if (/饼干|好吃|投喂|零食/.test(text)) {
+      if (/饼干|好吃|投喂|零食|饿|奶茶/.test(text)) {
         startEating();
         showBubble(text, 5500);
-      } else if (/生气|哼|讨厌|不理/.test(text)) {
-        triggerExpression("angry", 2.1, text);
-      } else if (/困|晚安|睡/.test(text)) {
-        triggerExpression("sleepy", 4.0, text);
+      } else if (/生气|发怒|气死|讨厌|别惹/.test(text)) {
+        triggerExpression("angry", 2.2, text);
+      } else if (/嫌弃|无语|笨蛋|哼/.test(text)) {
+        triggerExpression("disgust", 2.0, text);
+      } else if (/惊讶|哇|居然|真的吗|吓一跳/.test(text)) {
+        triggerExpression("surprised", 1.65, text);
+      } else if (/害羞|不好意思|脸红|夸我/.test(text)) {
+        triggerExpression("shy", 2.6, text);
+      } else if (/秘密|调皮|眨眼|嘿嘿/.test(text)) {
+        triggerExpression("wink", 1.5, text);
+      } else if (/不行|不要|才不是|不可以/.test(text)) {
+        triggerExpression("shake", 1.7, text);
+      } else if (/好的|没问题|当然|嗯嗯|收到/.test(text)) {
+        triggerExpression("nod", 1.6, text);
+      } else if (/困|晚安|想睡|打盹/.test(text)) {
+        triggerExpression("sleepy", 3.4, text);
       } else {
         triggerExpression("happy", 1.75, text);
       }
