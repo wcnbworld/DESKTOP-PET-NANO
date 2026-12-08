@@ -310,6 +310,9 @@
       toLoad.push({ key: `${sideKey}_base`, src: `assets/chibi-head-live2d/${s.baseFile}` });
       toLoad.push({ key: `${sideKey}_iris`, src: `assets/chibi-head-live2d/${s.irisFile}` });
       toLoad.push({ key: `${sideKey}_lash`, src: `assets/chibi-head-live2d/${s.lashFile}` });
+      if (s.closedFile) {
+        toLoad.push({ key: `${sideKey}_closed`, src: `assets/chibi-head-live2d/${s.closedFile}` });
+      }
     }
     await Promise.all(
       toLoad.map(
@@ -679,6 +682,7 @@
   function drawSideHead(alpha, sideKey, isRightSide, ox, oy, fitScale, totalAngleDeg, breath, squashX, squashY, isClosed, isHappy, sideFollow) {
     const s = manifest[sideKey];
     const baseImg = images.get(`${sideKey}_base`);
+    const closedImg = images.get(`${sideKey}_closed`);
     const irisImg = images.get(`${sideKey}_iris`);
     const lashImg = images.get(`${sideKey}_lash`);
     if (!s || !baseImg) return;
@@ -696,25 +700,9 @@
     ctx.rotate(rad);
     ctx.translate(-manifest.canvasW * 0.5, -manifest.canvasH * 0.62 + breath * 4);
 
-    // 1. Base head
-    ctx.drawImage(baseImg, s.x, s.y, s.w, s.h);
-
-    if (isClosed && s.scleraBoxes && s.scleraBoxes.length >= 2) {
-      // Feathered skin mask covering both sclera and baked upper lashes
-      for (let i = 0; i < s.scleraBoxes.length; i++) {
-        const sb = s.scleraBoxes[i];
-        const rx = sb.rx * 1.28;
-        const ry = sb.ry * 1.26;
-        const cy = sb.cy - 10;
-        const grad = ctx.createRadialGradient(sb.cx, cy, Math.min(rx, ry) * 0.55, sb.cx, cy, Math.max(rx, ry) * 1.08);
-        grad.addColorStop(0, "rgba(252, 231, 218, 1)");
-        grad.addColorStop(0.84, "rgba(252, 231, 218, 1)");
-        grad.addColorStop(1, "rgba(252, 231, 218, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(sb.cx, cy, rx * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    if (isClosed && s.eyes && s.eyes.length >= 2) {
+      // Draw pre-cleaned seamless closed-eye base (zero oval patch, zero leftover lashes!)
+      ctx.drawImage(closedImg || baseImg, s.x, s.y, s.w, s.h);
       const e0 = s.eyes[0];
       const e1 = s.eyes[1];
       if (isHappy) {
@@ -735,6 +723,8 @@
         }
       }
     } else {
+      // 1. Base head
+      ctx.drawImage(baseImg, s.x, s.y, s.w, s.h);
       // 2. Clipped shifting irises
       const sideGazeX = clamp(state.currEyeX * 18, -18, 18);
       const sideGazeY = clamp(state.currEyeY * 12, -9, 13);
