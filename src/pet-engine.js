@@ -62,11 +62,12 @@
     saccadeX: 0,
     saccadeY: 0,
 
-    // Smooth stance cross-fade blends (matches Android currRightBlend / currLeftBlend)
-    idleFacing: "front", // 'front' | 'left' | 'right'
+    // Default idle is the 3/4 side head (turnLeft / turnRight)
+    idleFacing: "left", // 'left' | 'right'
+    prevFacingBeforeEat: "left",
     currRightBlend: 0,
-    currLeftBlend: 0,
-    nextStanceSwitchAt: 24.0,
+    currLeftBlend: 1,
+    nextStanceSwitchAt: 20.0,
 
     // Edge dock (3-stage continuous: head -> half -> pop-out)
     dock: null, // null | { side: 0|1, stage: 'head'|'half' }
@@ -336,9 +337,7 @@
     state.exprStart = state.t;
     state.exprDur = Math.max(0.4, duration);
     state.exprUntil = state.t + state.exprDur;
-    if (!state.dock && (expr === "happy" || expr === "angry" || expr === "impatient")) {
-      state.idleFacing = "front";
-    }
+    // Keep current 3/4 left/right idle look during tap expressions
     if (line) showBubble(line);
   }
 
@@ -347,7 +346,7 @@
     state.eating = true;
     state.eatStart = state.t;
     state.crumbs = [];
-    state.idleFacing = "front";
+    state.prevFacingBeforeEat = state.idleFacing === "right" ? "right" : "left";
     state.hop = null;
     showBubble(pick(VOICE_LINES.eat), 3800);
   }
@@ -429,7 +428,7 @@
       dx = (Math.random() < 0.5 ? -1 : 1) * magX;
       dy = (Math.random() < 0.5 ? -1 : 1) * magY;
     } else {
-      state.idleFacing = pick(["front", "left", "right"]);
+      state.idleFacing = state.idleFacing === "left" ? "right" : "left";
       scheduleNextWander();
       return;
     }
@@ -957,7 +956,7 @@
     if (!sleepy && !state.dock && !state.eating && state.t >= state.nextStanceSwitchAt) {
       state.nextStanceSwitchAt = state.t + 22 + Math.random() * 18;
       if (Math.random() < 0.28) {
-        state.idleFacing = pick(["front", "left", "right"]);
+        state.idleFacing = state.idleFacing === "left" ? "right" : "left";
       }
     }
 
@@ -1054,6 +1053,7 @@
       state.crumbs = state.crumbs.filter((c) => c.life > 0);
       if (eatProgress >= 1) {
         state.eating = false;
+        state.idleFacing = state.prevFacingBeforeEat || "left";
         triggerExpression("happy", 1.65);
       }
     }
