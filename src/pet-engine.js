@@ -8,6 +8,7 @@
   const eyeMaskCanvas = document.createElement("canvas");
   const eyeMaskCtx = eyeMaskCanvas.getContext("2d");
   const bubbleEl = document.getElementById("bubble");
+  const bubbleTextEl = document.getElementById("bubbleText") || bubbleEl;
   const ctxMenu = document.getElementById("ctxMenu");
 
   const DEFAULT_STORE = {
@@ -32,6 +33,28 @@
       apiKey: "",
       model: "gemini-4-hydrogen",
     },
+    webSearch: {
+      enabled: false,
+      backend: "gemini",
+      tavilyKey: "",
+    },
+    corpus: {
+      enabled: true,
+      binding: "",
+      touch: [],
+      recent: [],
+      updatedAt: 0,
+      lastAttempt: 0,
+    },
+    wellness: {
+      pomodoroWorkMin: 25,
+      pomodoroBreakMin: 5,
+      waterEnabled: true,
+      waterIntervalMin: 45,
+      sitEnabled: true,
+      sitIntervalMin: 60,
+      chimeEnabled: true,
+    },
     memories: [],
     chatHistory: [],
   };
@@ -42,8 +65,8 @@
   let assetsReady = false;
 
   let workArea = { left: 0, top: 0, right: 1920, bottom: 1040, width: 1920, height: 1040, scale: 1 };
-  let winLogicalW = 320;
-  let winLogicalH = 340;
+  let winLogicalW = 420;
+  let winLogicalH = 440;
   let winPhysX = 1520;
   let winPhysY = 660;
 
@@ -212,6 +235,15 @@
     if (raw.settings) Object.assign(out.settings, raw.settings);
     if (raw.persona) Object.assign(out.persona, raw.persona);
     if (raw.api) Object.assign(out.api, raw.api);
+    if (raw.webSearch) Object.assign(out.webSearch, raw.webSearch);
+    if (raw.corpus && typeof raw.corpus === "object") {
+      Object.assign(out.corpus, raw.corpus);
+      if (!Array.isArray(out.corpus.touch)) out.corpus.touch = [];
+      if (!Array.isArray(out.corpus.recent)) out.corpus.recent = [];
+    }
+    if (raw.wellness && typeof raw.wellness === "object") {
+      Object.assign(out.wellness, raw.wellness);
+    }
     if (Array.isArray(raw.memories)) out.memories = raw.memories;
     if (Array.isArray(raw.chatHistory)) out.chatHistory = raw.chatHistory;
     return out;
@@ -219,11 +251,13 @@
 
   function showBubble(text, ms = 4200) {
     if (!text) return;
-    bubbleEl.textContent = text;
+    bubbleTextEl.textContent = text;
+    bubbleTextEl.scrollTop = 0;
     bubbleEl.classList.add("show");
     state.bubbleOpen = true;
+    const holdMs = Math.max(ms, Math.min(14000, 3200 + String(text).length * 65));
     clearTimeout(state.bubbleTimer);
-    state.bubbleTimer = setTimeout(() => hideBubble(), ms);
+    state.bubbleTimer = setTimeout(() => hideBubble(), holdMs);
     syncHitZone(true);
   }
 
@@ -282,8 +316,8 @@
 
   function resizeCanvas() {
     const dpr = window.devicePixelRatio || 1;
-    winLogicalW = window.innerWidth || 320;
-    winLogicalH = window.innerHeight || 340;
+    winLogicalW = window.innerWidth || 420;
+    winLogicalH = window.innerHeight || 440;
     canvas.width = Math.round(winLogicalW * dpr);
     canvas.height = Math.round(winLogicalH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -291,8 +325,8 @@
 
   async function applySizeAndBounds() {
     const size = clamp(Number(store.settings.size) || 168, 100, 240);
-    const targetW = Math.round(Math.max(280, size + 120));
-    const targetH = Math.round(Math.max(300, size + 145));
+    const targetW = Math.round(Math.max(400, size + 220));
+    const targetH = Math.round(Math.max(420, size + 250));
     const scale = workArea.scale || window.devicePixelRatio || 1;
     if (invoke && (Math.abs(targetW - winLogicalW) > 2 || Math.abs(targetH - winLogicalH) > 2)) {
       winLogicalW = targetW;
@@ -373,14 +407,14 @@
     if (line) showBubble(line);
   }
 
-  function startEating() {
+  function startEating(customLine = null) {
     if (state.dock) popOutFromDock(false);
     state.eating = true;
     state.eatStart = state.t;
     state.crumbs = [];
     state.prevFacingBeforeEat = state.idleFacing === "right" ? "right" : "left";
     state.hop = null;
-    showBubble(pick(VOICE_LINES.eat), 3800);
+    showBubble(customLine || pick(VOICE_LINES.eat), 3800);
   }
 
   function dockToSide(side, stage = "head", silent = false) {
@@ -1404,10 +1438,13 @@
       }
 
       if (state.bubbleOpen) {
-        const bubbleBottom = Math.max(8, headBox.y - 6);
-        const bh = bubbleEl.offsetHeight || 42;
-        bubbleEl.style.top = `${Math.max(4, bubbleBottom - bh)}px`;
-        const clampedCenter = clamp(headBox.x + headBox.w * 0.5, 96, winLogicalW - 96);
+        const bubbleBottom = Math.max(24, headBox.y - 8);
+        bubbleTextEl.style.maxHeight = `${Math.max(88, Math.floor(bubbleBottom - 26))}px`;
+        const bh = bubbleEl.offsetHeight || 44;
+        const bw = bubbleEl.offsetWidth || 180;
+        const halfW = bw * 0.5 + 10;
+        bubbleEl.style.top = `${Math.max(6, bubbleBottom - bh)}px`;
+        const clampedCenter = clamp(headBox.x + headBox.w * 0.5, halfW, Math.max(halfW, winLogicalW - halfW));
         bubbleEl.style.left = `${clampedCenter}px`;
       }
 
@@ -1518,17 +1555,18 @@
     const cycle = ["happy", "wink", "shy", "surprised", "eat", "disgust", "nod", "shake"];
     const next = cycle[state.tapCycleIndex % cycle.length];
     state.tapCycleIndex++;
+    const aiLine = takeCorpusLine();
     if (next === "eat") {
-      startEating();
+      startEating(aiLine);
     } else {
       const dur = next === "shy" ? 2.5 : next === "disgust" ? 2.0 : 1.75;
-      triggerExpression(next, dur, pick(VOICE_LINES[next] || VOICE_LINES.happy));
+      triggerExpression(next, dur, aiLine || pick(VOICE_LINES[next] || VOICE_LINES.happy));
     }
   }
 
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    const mw = 158, mh = 188;
+    const mw = 168, mh = 224;
     ctxMenu.style.left = `${clamp(e.clientX, 8, winLogicalW - mw - 8)}px`;
     ctxMenu.style.top = `${clamp(e.clientY, 8, winLogicalH - mh - 8)}px`;
     ctxMenu.classList.add("open");
@@ -1549,7 +1587,8 @@
     closeContextMenu();
     if (act === "dashboard" && invoke) invoke("open_dashboard").catch(() => {});
     else if (act === "eat") startEating();
-    else if (act === "happy") triggerExpression("happy", 1.65, pick(VOICE_LINES.happy));
+    else if (act === "happy") triggerExpression("happy", 1.65, takeCorpusLine() || pick(VOICE_LINES.happy));
+    else if (act === "pomodoro") togglePomodoro();
     else if (act === "dock") toggleDock();
     else if (act === "wander") {
       store.settings.wander = !store.settings.wander;
@@ -1558,6 +1597,15 @@
     }
   });
 
+  bubbleEl.addEventListener("mouseenter", () => {
+    if (state.bubbleOpen) clearTimeout(state.bubbleTimer);
+  });
+  bubbleEl.addEventListener("mouseleave", () => {
+    if (state.bubbleOpen) {
+      clearTimeout(state.bubbleTimer);
+      state.bubbleTimer = setTimeout(() => hideBubble(), 2800);
+    }
+  });
   bubbleEl.addEventListener("click", () => hideBubble());
   bubbleEl.addEventListener("dblclick", () => {
     hideBubble();
@@ -1568,6 +1616,394 @@
     if (state.menuOpen) closeContextMenu();
   });
   window.addEventListener("resize", resizeCanvas);
+
+  // ---- Auto-Updating Tap Corpus (Persona + Memory) ----
+  const CORPUS_MAX_TOUCH = 24;
+  const CORPUS_MAX_RECENT = 60;
+  const CORPUS_LOW_WATER = 5;
+  const CORPUS_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
+  const CORPUS_COOLDOWN_MS = 10 * 60 * 1000;
+  let corpusRefreshing = false;
+
+  function corpusPersonaKey() {
+    return `${(store.persona.name || "").trim()}|${(store.persona.prompt || "").trim()}`;
+  }
+
+  function corpusBindingKey() {
+    const memStr = (store.memories || [])
+      .slice(-20)
+      .map((m) => (typeof m === "string" ? m : m.content || m.text || ""))
+      .join("||");
+    return `${corpusPersonaKey()}::${memStr}`;
+  }
+
+  function saveStoreQuiet() {
+    if (!invoke) return;
+    invoke("save_store", { json: JSON.stringify(store) }).catch(() => {});
+  }
+
+  function emitCorpusStatus(extra = {}) {
+    if (!invoke) return;
+    const payload = JSON.stringify({
+      refreshing: corpusRefreshing,
+      enabled: !!store.corpus?.enabled,
+      count: Array.isArray(store.corpus?.touch) ? store.corpus.touch.length : 0,
+      updatedAt: Number(store.corpus?.updatedAt) || 0,
+      ...extra,
+    });
+    invoke("emit_pet_event", { event: "corpus-status", payload }).catch(() => {});
+  }
+
+  function takeCorpusLine() {
+    if (!store.corpus || !store.corpus.enabled) return null;
+    const touch = Array.isArray(store.corpus.touch) ? store.corpus.touch : [];
+    let picked = null;
+    if (touch.length > 0) {
+      picked = String(touch.shift() || "").trim() || null;
+      if (picked) {
+        if (!Array.isArray(store.corpus.recent)) store.corpus.recent = [];
+        store.corpus.recent.push(picked);
+        if (store.corpus.recent.length > CORPUS_MAX_RECENT) {
+          store.corpus.recent = store.corpus.recent.slice(-CORPUS_MAX_RECENT);
+        }
+        saveStoreQuiet();
+        emitCorpusStatus();
+      }
+    }
+    maybeAutoRefreshCorpus();
+    return picked;
+  }
+
+  function maybeAutoRefreshCorpus() {
+    if (!store.corpus?.enabled || corpusRefreshing) return;
+    if (!store.api?.apiKey || !store.api?.baseUrl) return;
+    const now = Date.now();
+    const touchLen = Array.isArray(store.corpus.touch) ? store.corpus.touch.length : 0;
+    const updatedAt = Number(store.corpus.updatedAt) || 0;
+    const lastAttempt = Number(store.corpus.lastAttempt) || 0;
+    const bindingChanged = store.corpus.binding !== corpusBindingKey();
+    const needsRefresh =
+      touchLen <= CORPUS_LOW_WATER ||
+      updatedAt === 0 ||
+      now - updatedAt >= CORPUS_REFRESH_INTERVAL_MS ||
+      bindingChanged;
+    if (!needsRefresh) return;
+    if (lastAttempt > 0 && now - lastAttempt < CORPUS_COOLDOWN_MS && touchLen > 0) return;
+    refreshCorpus(false);
+  }
+
+  function parseCorpusLines(rawText) {
+    let text = String(rawText || "").trim();
+    text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    let arr = null;
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) arr = parsed;
+      else if (parsed && Array.isArray(parsed.lines)) arr = parsed.lines;
+      else if (parsed && Array.isArray(parsed.touch)) arr = parsed.touch;
+    } catch (_) {
+      const m = text.match(/\[[\s\S]*\]/);
+      if (m) {
+        try {
+          const parsed = JSON.parse(m[0]);
+          if (Array.isArray(parsed)) arr = parsed;
+        } catch (_) {}
+      }
+    }
+    if (!arr) {
+      arr = text
+        .split(/\r?\n/)
+        .map((s) => s.replace(/^[\s\-*•\d.、)）]+/, "").replace(/^["'「『]|["'」』,，]+$/g, "").trim())
+        .filter(Boolean);
+    }
+    const clean = [];
+    const seen = new Set();
+    for (const item of arr) {
+      const line = String(item || "").replace(/\s+/g, " ").trim();
+      if (line.length < 4 || line.length > 42) continue;
+      if (/^[\[\]{}:,"']+$/.test(line)) continue;
+      if (seen.has(line)) continue;
+      seen.add(line);
+      clean.push(line);
+    }
+    return clean;
+  }
+
+  async function refreshCorpus(force = false) {
+    if (corpusRefreshing) return;
+    if (!store.api?.apiKey || !store.api?.baseUrl) {
+      if (force) {
+        emitCorpusStatus({ error: "请先在「设置动作」填写 API Base URL 和 API Key" });
+      }
+      return;
+    }
+    corpusRefreshing = true;
+    store.corpus.lastAttempt = Date.now();
+    emitCorpusStatus({ message: "正在结合人设与记忆生成新语料…" });
+
+    try {
+      const memLines = (store.memories || [])
+        .slice(-20)
+        .map((m) => "- " + (typeof m === "string" ? m : m.content || m.text || ""))
+        .filter((s) => s.length > 2)
+        .join("\n");
+      const recentChat = (store.chatHistory || [])
+        .slice(-8)
+        .map((m) => `${m.role === "user" ? "用户" : (store.persona.name || "桌宠")}：${String(m.content || "").slice(0, 80)}`)
+        .join("\n");
+      const avoidLines = (store.corpus.recent || []).slice(-24).join(" / ");
+
+      const sysPrompt =
+        `你是桌宠「${store.persona.name || "麦穗"}」。请严格按照以下人设写 12 句用户点击你时的气泡短台词：\n` +
+        `${store.persona.prompt || DEFAULT_STORE.persona.prompt}\n` +
+        (memLines ? `\n【关于用户的长期记忆】\n${memLines}\n` : "") +
+        (recentChat ? `\n【最近聊天上下文】\n${recentChat}\n` : "") +
+        (avoidLines ? `\n【避免重复的近期台词】\n${avoidLines}\n` : "") +
+        `\n要求：\n1. 仅输出一个纯 JSON 字符串数组，包含 12 条中文短句，不要输出任何解释或代码块标记。\n` +
+        `2. 每条 6-26 字，口语自然、符合人设，可自然带入一两条记忆或近期聊天细节，不要编号。\n` +
+        `3. 涵盖开心、俏皮、撒娇、关心、吐槽等不同轻快情绪。`;
+
+      const base = store.api.baseUrl.replace(/\/+$/, "");
+      const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${store.api.apiKey}`,
+      };
+      const model = store.api.model || "gemini-4-hydrogen";
+      const payload = {
+        model,
+        messages: [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: "请生成 12 条新的桌宠点击台词 JSON 数组。" },
+        ],
+        temperature: 0.9,
+      };
+      if (url.includes("generativelanguage.googleapis.com") && model.startsWith("gemini-")) {
+        const noThinking = model === "gemini-2.5-flash-lite";
+        payload.reasoning_effort = noThinking ? "none" : "low";
+        payload.max_tokens = noThinking ? 2048 : 4096;
+      }
+      const body = JSON.stringify(payload);
+
+      let resp;
+      try {
+        resp = await invoke("ai_chat_request", { req: { url, headers, body } });
+      } catch (rustErr) {
+        const fr = await fetch(url, { method: "POST", headers, body });
+        resp = { status: fr.status, body: await fr.text() };
+      }
+
+      if (resp.status < 200 || resp.status >= 300) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const data = JSON.parse(resp.body);
+      const content = data?.choices?.[0]?.message?.content || "";
+      const fresh = parseCorpusLines(content);
+      if (fresh.length === 0) {
+        throw new Error("未解析出有效语料");
+      }
+
+      const recentSet = new Set(store.corpus.recent || []);
+      const existing = Array.isArray(store.corpus.touch) ? store.corpus.touch : [];
+      const merged = [];
+      const seen = new Set();
+      for (const line of [...fresh, ...existing]) {
+        if (seen.has(line) || (recentSet.has(line) && fresh.length >= 6)) continue;
+        seen.add(line);
+        merged.push(line);
+        if (merged.length >= CORPUS_MAX_TOUCH) break;
+      }
+      store.corpus.touch = merged;
+      store.corpus.binding = corpusBindingKey();
+      store.corpus.updatedAt = Date.now();
+      saveStoreQuiet();
+      emitCorpusStatus({ message: `已更新 ${fresh.length} 条新语料（库存 ${merged.length} 条）` });
+      if (force) {
+        showBubble(`语料库更新好啦，新学了 ${fresh.length} 句悄悄话～`, 3600);
+      }
+    } catch (err) {
+      emitCorpusStatus({ error: `语料更新失败：${err?.message || err}` });
+    } finally {
+      corpusRefreshing = false;
+      emitCorpusStatus();
+    }
+  }
+
+  // ---- Pomodoro + Water & Sedentary Reminders ----
+  const WATER_LINES = [
+    "💧 喝口水吧！润润嗓子，效率会更高哦～",
+    "💧 叮咚！补水时间到啦，快去抿两口温水！",
+    "💧 忙归忙，别忘了喝水呀，我盯着你呢～",
+  ];
+  const SIT_LINES = [
+    "🧘 坐了好久啦！站起来伸个懒腰、活动一下肩膀吧～",
+    "🧘 久坐提醒：离开椅子走两步，顺便远眺 20 秒护护眼！",
+    "🧘 脖子僵不僵呀？跟我一起转转头、起来松松筋骨吧～",
+  ];
+
+  let audioCtx = null;
+  function playSoftChime(kind = "gentle") {
+    if (!store.wellness?.chimeEnabled) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      const now = audioCtx.currentTime;
+      const notes =
+        kind === "done"
+          ? [523.25, 659.25, 783.99]
+          : kind === "start"
+          ? [523.25, 659.25]
+          : [587.33, 493.88];
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.32);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.35);
+      });
+    } catch (_) {}
+  }
+
+  const pomo = {
+    phase: "idle", // 'idle' | 'work' | 'break'
+    running: false,
+    remainingSec: 25 * 60,
+    completedCount: 0,
+  };
+  let lastWaterAt = Date.now();
+  let lastSitAt = Date.now();
+  let lastWellnessReminderAt = 0;
+
+  function getWorkSec() {
+    return clamp(Number(store.wellness?.pomodoroWorkMin) || 25, 5, 90) * 60;
+  }
+  function getBreakSec() {
+    return clamp(Number(store.wellness?.pomodoroBreakMin) || 5, 1, 30) * 60;
+  }
+
+  function emitWellnessState() {
+    if (!invoke) return;
+    const payload = JSON.stringify({
+      phase: pomo.phase,
+      running: pomo.running,
+      remainingSec: pomo.remainingSec,
+      completedCount: pomo.completedCount,
+      workMin: Math.round(getWorkSec() / 60),
+      breakMin: Math.round(getBreakSec() / 60),
+    });
+    invoke("emit_pet_event", { event: "wellness-state", payload }).catch(() => {});
+  }
+
+  function startPomodoro() {
+    if (pomo.phase === "idle" || pomo.remainingSec <= 0) {
+      pomo.phase = "work";
+      pomo.remainingSec = getWorkSec();
+    }
+    pomo.running = true;
+    playSoftChime("start");
+    const mins = Math.ceil(pomo.remainingSec / 60);
+    triggerExpression("nod", 1.8, pomo.phase === "work" ? `🍅 番茄专注开始！一起专心 ${mins} 分钟吧～` : `☕ 休息倒计时继续，还有 ${mins} 分钟～`);
+    emitWellnessState();
+  }
+
+  function pausePomodoro() {
+    if (!pomo.running) return;
+    pomo.running = false;
+    showBubble("⏸ 番茄钟已暂停，准备好随时叫我继续～", 2600);
+    emitWellnessState();
+  }
+
+  function togglePomodoro() {
+    if (pomo.running) pausePomodoro();
+    else startPomodoro();
+  }
+
+  function resetPomodoro() {
+    pomo.phase = "idle";
+    pomo.running = false;
+    pomo.remainingSec = getWorkSec();
+    showBubble("↺ 番茄钟已重置，随时可以重新开始！", 2400);
+    emitWellnessState();
+  }
+
+  function skipPomodoro() {
+    if (pomo.phase === "work") {
+      pomo.phase = "break";
+      pomo.remainingSec = getBreakSec();
+      pomo.running = true;
+      playSoftChime("done");
+      triggerExpression("happy", 2.2, `☕ 切换为休息阶段（${Math.round(getBreakSec() / 60)} 分钟），放松一下吧～`);
+    } else {
+      pomo.phase = "work";
+      pomo.remainingSec = getWorkSec();
+      pomo.running = true;
+      playSoftChime("start");
+      triggerExpression("wink", 2.0, `🍅 切换为专注阶段（${Math.round(getWorkSec() / 60)} 分钟），加油！`);
+    }
+    emitWellnessState();
+  }
+
+  function startWellnessTimers() {
+    pomo.remainingSec = getWorkSec();
+    setInterval(() => {
+      if (!pomo.running) return;
+      pomo.remainingSec = Math.max(0, pomo.remainingSec - 1);
+      if (pomo.remainingSec === 0) {
+        if (pomo.phase === "work") {
+          pomo.completedCount++;
+          pomo.phase = "break";
+          pomo.remainingSec = getBreakSec();
+          playSoftChime("done");
+          triggerExpression(
+            "happy",
+            3.2,
+            `🍅 专注时间到啦（今日第 ${pomo.completedCount} 个番茄）！起来休息 ${Math.round(getBreakSec() / 60)} 分钟吧～`
+          );
+        } else {
+          pomo.phase = "work";
+          pomo.remainingSec = getWorkSec();
+          playSoftChime("start");
+          triggerExpression(
+            "wink",
+            2.6,
+            `✨ 休息结束！开启新一轮 ${Math.round(getWorkSec() / 60)} 分钟番茄专注～`
+          );
+        }
+      }
+      emitWellnessState();
+    }, 1000);
+
+    setInterval(() => {
+      const now = Date.now();
+      const staggerMs = 5 * 60 * 1000;
+      if (now - lastWellnessReminderAt < staggerMs) return;
+
+      const waterIntMs = clamp(Number(store.wellness?.waterIntervalMin) || 45, 15, 180) * 60000;
+      if (store.wellness?.waterEnabled && now - lastWaterAt >= waterIntMs) {
+        lastWaterAt = now;
+        lastWellnessReminderAt = now;
+        playSoftChime("gentle");
+        triggerExpression("happy", 2.8, pick(WATER_LINES));
+        return;
+      }
+
+      const sitIntMs = clamp(Number(store.wellness?.sitIntervalMin) || 60, 20, 180) * 60000;
+      if (store.wellness?.sitEnabled && now - lastSitAt >= sitIntMs) {
+        lastSitAt = now;
+        lastWellnessReminderAt = now;
+        playSoftChime("gentle");
+        triggerExpression("surprised", 2.8, pick(SIT_LINES));
+      }
+    }, 15000);
+  }
 
   // ---- Tauri IPC Events ----
   async function initTauriEvents() {
@@ -1608,10 +2044,19 @@
     await listen("store-updated", (ev) => {
       try {
         const prevInterval = store.settings.wanderInterval;
+        const prevPersonaKey = corpusPersonaKey();
         store = deepMergeStore(JSON.parse(ev.payload));
         applySizeAndBounds();
         if (store.settings.wanderInterval !== prevInterval) {
           scheduleNextWander();
+        }
+        if (pomo.phase === "idle" && !pomo.running) {
+          pomo.remainingSec = getWorkSec();
+          emitWellnessState();
+        }
+        if (corpusPersonaKey() !== prevPersonaKey) {
+          store.corpus.touch = [];
+          maybeAutoRefreshCorpus();
         }
       } catch (_) {}
     });
@@ -1632,6 +2077,22 @@
       else if (cmd === "shake") triggerExpression("shake", 1.7, pick(VOICE_LINES.shake));
       else if (cmd === "surprised") triggerExpression("surprised", 1.65, pick(VOICE_LINES.surprised));
       else if (cmd === "shy") triggerExpression("shy", 2.6, pick(VOICE_LINES.shy));
+      else if (cmd === "pomodoroToggle") togglePomodoro();
+      else if (cmd === "pomodoroStart") startPomodoro();
+      else if (cmd === "pomodoroPause") pausePomodoro();
+      else if (cmd === "pomodoroReset") resetPomodoro();
+      else if (cmd === "pomodoroSkip") skipPomodoro();
+      else if (cmd === "wellnessQuery") emitWellnessState();
+      else if (cmd === "testWater") {
+        playSoftChime("gentle");
+        triggerExpression("happy", 2.6, pick(WATER_LINES));
+      }
+      else if (cmd === "testSit") {
+        playSoftChime("gentle");
+        triggerExpression("surprised", 2.6, pick(SIT_LINES));
+      }
+      else if (cmd === "corpusRefresh") refreshCorpus(true);
+      else if (cmd === "corpusQuery") emitCorpusStatus();
     });
 
     await listen("pet-reply", (ev) => {
@@ -1665,6 +2126,8 @@
   resizeCanvas();
   loadAssets().then(async () => {
     await initTauriEvents();
+    startWellnessTimers();
+    setTimeout(() => maybeAutoRefreshCorpus(), 6000);
     showBubble("我来电脑桌面陪你啦！双击我可以聊天或设置～", 4500);
     requestAnimationFrame(tick);
   });

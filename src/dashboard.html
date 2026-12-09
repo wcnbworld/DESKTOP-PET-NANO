@@ -37,11 +37,13 @@
       padding: 12px 16px;
       background: var(--card);
       border-bottom: 1px solid var(--border);
+      gap: 10px;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 10px;
+      min-width: 0;
     }
     .brand-dot {
       width: 10px;
@@ -49,22 +51,27 @@
       border-radius: 50%;
       background: var(--sage);
       box-shadow: 0 0 0 4px var(--sage-soft);
+      flex-shrink: 0;
     }
     .brand h1 {
       font-size: 15px;
       font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .tabs {
       display: flex;
-      gap: 6px;
+      gap: 5px;
+      flex-wrap: wrap;
     }
     .tab-btn {
-      padding: 6px 12px;
+      padding: 6px 10px;
       border-radius: 9px;
       border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       transition: all 0.15s ease;
@@ -102,6 +109,12 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
     }
     /* Chat */
     .chat-box {
@@ -183,6 +196,10 @@
       color: var(--sage-dark);
     }
     .btn-soft:hover { background: rgba(109, 143, 99, 0.24); }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
     .btn-danger {
       background: rgba(201, 85, 85, 0.12);
       color: var(--danger);
@@ -220,7 +237,7 @@
       accent-color: var(--sage);
     }
     .range-val {
-      width: 44px;
+      width: 52px;
       text-align: right;
       font-size: 12.5px;
       color: var(--muted);
@@ -284,6 +301,44 @@
       white-space: nowrap;
     }
     .msg-sources a:hover { text-decoration: underline; }
+    /* Pomodoro & Wellness */
+    .pomo-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 10px 6px;
+    }
+    .pomo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: var(--sage-soft);
+      color: var(--sage-dark);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pomo-badge.break {
+      background: rgba(210, 159, 72, 0.18);
+      color: #966a1d;
+    }
+    .pomo-timer {
+      font-size: 46px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      line-height: 1.1;
+    }
+    .pomo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
     .toast {
       position: fixed;
       left: 50%;
@@ -297,6 +352,7 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s ease;
+      z-index: 99;
     }
     .toast.show { opacity: 1; }
   </style>
@@ -311,6 +367,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="chat">💬 聊天</button>
         <button class="tab-btn" data-tab="persona">🧠 人设记忆</button>
+        <button class="tab-btn" data-tab="wellness">🍅 番茄提醒</button>
         <button class="tab-btn" data-tab="settings">⚙️ 设置动作</button>
       </div>
     </div>
@@ -329,7 +386,7 @@
         <textarea id="chatInput" rows="2" placeholder="和桌面上的她聊点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <button id="sendBtn" class="btn">发送</button>
-          <button id="clearChatBtn" class="btn btn-soft" style="padding:5px 10px;font-size:12px;">清空</button>
+          <button id="clearChatBtn" class="btn btn-soft btn-sm">清空</button>
         </div>
       </div>
     </div>
@@ -362,6 +419,21 @@
       </div>
 
       <div class="card">
+        <div class="card-title">
+          <span>点击语料库（人设 + 记忆自动更新）</span>
+          <span id="corpusCountBadge" style="font-size:12px;color:var(--sage-dark);font-weight:600;">库存 0 条</span>
+        </div>
+        <div class="row">
+          <span>开启自动滚动更新点击语料</span>
+          <input id="corpusEnabledChk" type="checkbox" />
+        </div>
+        <div class="row">
+          <span id="corpusStatusText" class="hint">点击桌宠时自动消耗并结合人设、长期记忆和近期聊天补货（≤5条或超过4小时自动刷新）</span>
+          <button id="refreshCorpusBtn" class="btn btn-soft btn-sm">🔄 立即更新语料库</button>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-title">数据迁移（支持导入安卓版 JSON 备份）</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="exportJsonBtn" class="btn btn-soft">导出配置与记忆 JSON</button>
@@ -371,8 +443,90 @@
       </div>
     </div>
 
-    <!-- Tab 3: Settings & Actions -->
+    <!-- Tab 3: Pomodoro & Wellness -->
+    <div id="tab-wellness" class="panel">
+      <div class="card">
+        <div class="card-title">
+          <span>🍅 番茄钟专注计时</span>
+          <span id="pomoDoneCount" style="font-size:12px;color:var(--muted);font-weight:400;">今日已完成 0 个</span>
+        </div>
+        <div class="pomo-hero">
+          <div id="pomoPhaseBadge" class="pomo-badge">待机中</div>
+          <div id="pomoTimer" class="pomo-timer">25:00</div>
+          <div class="pomo-actions">
+            <button id="pomoStartBtn" class="btn">▶ 开始 / 继续</button>
+            <button id="pomoPauseBtn" class="btn btn-soft">⏸ 暂停</button>
+            <button id="pomoResetBtn" class="btn btn-soft">↺ 重置</button>
+            <button id="pomoSkipBtn" class="btn btn-soft">⏭ 切换阶段</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <span>专注时长</span>
+          <div class="range-wrap">
+            <input id="pomoWorkRange" type="range" min="5" max="60" step="5" />
+            <span id="pomoWorkVal" class="range-val">25分钟</span>
+          </div>
+        </div>
+        <div class="row">
+          <span>休息时长</span>
+          <div class="range-wrap">
+            <input id="pomoBreakRange" type="range" min="1" max="30" step="1" />
+            <span id="pomoBreakVal" class="range-val">5分钟</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">💧 喝水 &amp; 久坐提醒</div>
+        <div class="row">
+          <span>开启喝水提醒</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button id="testWaterBtn" class="btn btn-soft btn-sm">测试</button>
+            <input id="waterEnabledChk" type="checkbox" />
+          </div>
+        </div>
+        <div class="row">
+          <span>喝水提醒间隔</span>
+          <div class="range-wrap">
+            <input id="waterIntervalRange" type="range" min="15" max="120" step="5" />
+            <span id="waterIntervalVal" class="range-val">45分钟</span>
+          </div>
+        </div>
+        <div class="row">
+          <span>开启久坐起身提醒</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button id="testSitBtn" class="btn btn-soft btn-sm">测试</button>
+            <input id="sitEnabledChk" type="checkbox" />
+          </div>
+        </div>
+        <div class="row">
+          <span>久坐提醒间隔</span>
+          <div class="range-wrap">
+            <input id="sitIntervalRange" type="range" min="20" max="120" step="5" />
+            <span id="sitIntervalVal" class="range-val">60分钟</span>
+          </div>
+        </div>
+        <div class="row">
+          <span>到点轻柔提示音</span>
+          <input id="chimeEnabledChk" type="checkbox" />
+        </div>
+        <p class="hint" style="margin-top:6px;">提示：右键桌宠或右下角系统托盘图标均可一键开始 / 暂停番茄钟；喝水与久坐提醒会自动错峰，避免扎堆弹出。</p>
+      </div>
+    </div>
+
+    <!-- Tab 4: Settings & Actions -->
     <div id="tab-settings" class="panel">
+      <div class="card">
+        <div class="card-title">系统与托盘</div>
+        <div class="row">
+          <div>
+            <div>Windows 开机自动启动</div>
+            <div id="autostartHint" class="hint">绿色便携版直接写入当前用户启动项，无需安装</div>
+          </div>
+          <input id="autostartChk" type="checkbox" />
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-title">外观与行为</div>
         <div class="row">

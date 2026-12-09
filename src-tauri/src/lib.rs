@@ -61,27 +61,49 @@ struct AppState {
     store_path: PathBuf,
 }
 
-/// Resolve portable data directory next to the executable first (true green/portable app),
-/// falling back to system app_data_dir only if the executable directory is read-only.
+/// Keep settings in one user-specific location across executable updates.
+/// Import the legacy portable store when the shared store does not exist yet.
 fn resolve_portable_store_path(app: &tauri::App) -> PathBuf {
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            let portable_dir = exe_dir.join("pet_data");
-            if fs::create_dir_all(&portable_dir).is_ok() {
-                let probe = portable_dir.join(".write_test");
-                if fs::write(&probe, b"ok").is_ok() {
-                    let _ = fs::remove_file(&probe);
-                    return portable_dir.join("pet_desktop_store.json");
+    let portable_store = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|dir| dir.join("pet_data").join("pet_desktop_store.json")));
+
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        if fs::create_dir_all(&data_dir).is_ok() {
+            let shared_store = data_dir.join("pet_desktop_store.json");
+            if !shared_store.exists() {
+                if let Some(legacy) = portable_store.as_ref() {
+                    if let Ok(data) = fs::read(legacy) {
+                        if serde_json::from_slice::<serde_json::Value>(&data)
+                            .map(|value| value.is_object())
+                            .unwrap_or(false)
+                        {
+                            // A hard link creates the destination only if it does not exist.
+                            // Fall back to the portable store if migration cannot complete.
+                            let temp = data_dir.join(format!(
+                                ".pet-store-migration-{}-{}.tmp",
+                                std::process::id(),
+                                std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_nanos()
+                            ));
+                            let migrated = fs::write(&temp, &data)
+                                .and_then(|_| fs::hard_link(&temp, &shared_store))
+                                .is_ok();
+                            let _ = fs::remove_file(&temp);
+                            if !migrated && !shared_store.exists() {
+                                return legacy.clone();
+                            }
+                        }
+                    }
                 }
             }
+            return shared_store;
         }
     }
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let _ = fs::create_dir_all(&data_dir);
-    data_dir.join("pet_desktop_store.json")
+
+    portable_store.unwrap_or_else(|| PathBuf::from("pet_data").join("pet_desktop_store.json"))
 }
 
 #[cfg(windows)]
@@ -230,6 +252,81 @@ async fn ai_chat_request(req: AiProxyRequest) -> Result<AiProxyResponse, String>
     Ok(AiProxyResponse { status, body })
 }
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        return Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "DesktopPetNano",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径: {}", e))?;
+            let exe_val = format!("\"{}\"", exe.display());
+            let out = Command::new("reg")
+                .args([
+                    "add",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "DesktopPetNano",
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    &exe_val,
+                    "/f",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map_err(|e| format!("写入自启失败: {}", e))?;
+            if !out.status.success() {
+                return Err("写入注册表自启项失败".to_string());
+            }
+            Ok(true)
+        } else {
+            let _ = Command::new("reg")
+                .args([
+                    "delete",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "DesktopPetNano",
+                    "/f",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            Ok(false)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(enabled)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -252,8 +349,8 @@ pub fn run() {
             if let Some(pet_win) = app.get_webview_window("pet") {
                 let (left, top, right, bottom) = win_work_area();
                 let scale = pet_win.scale_factor().unwrap_or(1.0);
-                let pw = (320.0 * scale) as i32;
-                let ph = (340.0 * scale) as i32;
+                let pw = (420.0 * scale) as i32;
+                let ph = (440.0 * scale) as i32;
                 let init_x = (right - pw - (48.0 * scale) as i32).max(left);
                 let init_y = (bottom - ph - (36.0 * scale) as i32).max(top);
                 let _ = pet_win.set_position(PhysicalPosition::new(init_x, init_y));
@@ -272,16 +369,33 @@ pub fn run() {
 
             // Build System Tray
             let open_item = MenuItem::with_id(app, "open", "打开聊天与设置", true, None::<&str>)?;
+            let toggle_pet_item = MenuItem::with_id(app, "toggle_pet", "显示 / 隐藏桌宠", true, None::<&str>)?;
+            let pomodoro_item = MenuItem::with_id(app, "pomodoro", "番茄钟：开始 / 暂停", true, None::<&str>)?;
             let dock_item = MenuItem::with_id(app, "dock", "切换贴边 / 跳出", true, None::<&str>)?;
             let eat_item = MenuItem::with_id(app, "eat", "投喂小饼干", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出桌宠", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &dock_item, &eat_item, &quit_item])?;
+            let menu = Menu::with_items(
+                app,
+                &[&open_item, &toggle_pet_item, &pomodoro_item, &dock_item, &eat_item, &quit_item],
+            )?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("桌宠桌面版（绿色版）")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => open_dashboard(app.clone()),
+                    "toggle_pet" => {
+                        if let Some(pet_win) = app.get_webview_window("pet") {
+                            if pet_win.is_visible().unwrap_or(true) {
+                                let _ = pet_win.hide();
+                            } else {
+                                let _ = pet_win.show();
+                            }
+                        }
+                    }
+                    "pomodoro" => {
+                        let _ = app.emit("pet-command", "pomodoroToggle");
+                    }
                     "dock" => {
                         let _ = app.emit("pet-command", "toggleDock");
                     }
@@ -367,7 +481,9 @@ pub fn run() {
             load_store,
             save_store,
             emit_pet_event,
-            ai_chat_request
+            ai_chat_request,
+            get_autostart,
+            set_autostart
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

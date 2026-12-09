@@ -42,7 +42,7 @@ jobs:
             "桌宠软件 Windows 绿色免安装版 (Tauri v2)",
             "========================================",
             "1. 直接双击 桌宠桌面版.exe 即可运行，无需安装。",
-            "2. 所有配置、人设与长期记忆默认保存在 exe 同目录的 pet_data 文件夹中，拷贝整个文件夹即可随身带走。",
+            "2. 配置、人设与记忆保存在当前 Windows 用户的应用数据目录。首次运行可从 exe 旁的旧 pet_data 文件夹导入数据。",
             "3. 操作方式：",
             "   - 左键拖动：移动桌宠，拖到屏幕左右边缘自动贴边探头",
             "   - 左键点击：摸头互动 / 贴边时依次切换半伸头与跳出",
@@ -67,7 +67,7 @@ jobs:
           tag_name: desktop-latest
           name: DESKTOP-PET-NANO Windows 绿色免安装版
           body: |
-            Windows 绿色免安装版（Tauri v2，双击即用，配置与记忆保存在同目录 `pet_data/`）：
+            Windows 绿色免安装版（Tauri v2，双击即用，配置与记忆保存在当前用户的应用数据目录）：
             - `pet-desktop-portable.exe`：单文件绿色版，下载后直接双击运行
             - `pet-desktop-windows-portable.zip`：含绿色 exe 与中文使用说明的压缩包
           files: desktop-release/*

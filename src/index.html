@@ -39,21 +39,40 @@
       left: 50%;
       top: 10px;
       transform: translateX(-50%) scale(0.92);
-      max-width: 248px;
-      min-width: 72px;
-      padding: 9px 13px;
+      width: max-content;
+      max-width: min(360px, calc(100% - 20px));
+      min-width: 96px;
+      padding: 10px 14px;
       border-radius: 16px;
-      background: rgba(252, 250, 244, 0.96);
+      background: rgba(252, 250, 244, 0.97);
       border: 1.5px solid rgba(132, 162, 122, 0.55);
       box-shadow: 0 6px 18px rgba(45, 58, 42, 0.16);
       color: #3a342c;
-      font-size: 13px;
-      line-height: 1.48;
-      word-break: break-word;
+      font-size: 13.5px;
+      line-height: 1.55;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       z-index: 20;
+    }
+    #bubbleText {
+      max-height: 196px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      padding-right: 2px;
+    }
+    #bubbleText::-webkit-scrollbar {
+      width: 4px;
+    }
+    #bubbleText::-webkit-scrollbar-thumb {
+      background: rgba(132, 162, 122, 0.48);
+      border-radius: 4px;
+    }
+    #bubbleText::-webkit-scrollbar-track {
+      background: transparent;
     }
     #bubble.show {
       opacity: 1;
@@ -76,7 +95,7 @@
     #ctxMenu {
       position: absolute;
       display: none;
-      min-width: 152px;
+      min-width: 162px;
       padding: 6px;
       border-radius: 12px;
       background: rgba(252, 250, 245, 0.97);
@@ -115,12 +134,13 @@
 </head>
 <body>
   <div id="stage">
-    <div id="bubble" title="点击关闭或双击打开聊天"></div>
+    <div id="bubble" title="点击关闭，悬停暂停，滚轮可翻阅长文"><div id="bubbleText"></div></div>
     <canvas id="petCanvas"></canvas>
     <div id="ctxMenu">
       <button class="ctx-item" data-act="dashboard">💬 打开聊天与设置</button>
       <button class="ctx-item" data-act="eat">🍪 投喂小饼干</button>
       <button class="ctx-item" data-act="happy">✨ 摸摸头</button>
+      <button class="ctx-item" data-act="pomodoro">🍅 开始 / 暂停番茄钟</button>
       <button class="ctx-item" data-act="dock">📌 切换贴边 / 跳出</button>
       <div class="ctx-sep"></div>
       <button class="ctx-item" data-act="wander">🐾 开关自由蹦跳</button>

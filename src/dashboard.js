@@ -30,6 +30,23 @@
       backend: "gemini",
       tavilyKey: "",
     },
+    corpus: {
+      enabled: true,
+      binding: "",
+      touch: [],
+      recent: [],
+      updatedAt: 0,
+      lastAttempt: 0,
+    },
+    wellness: {
+      pomodoroWorkMin: 25,
+      pomodoroBreakMin: 5,
+      waterEnabled: true,
+      waterIntervalMin: 45,
+      sitEnabled: true,
+      sitIntervalMin: 60,
+      chimeEnabled: true,
+    },
     memories: [],
     chatHistory: [],
   };
@@ -42,6 +59,13 @@
 
   let store = structuredClone(DEFAULT_STORE);
   let sending = false;
+  let corpusRefreshing = false;
+  let pomoState = {
+    phase: "idle",
+    running: false,
+    remainingSec: 25 * 60,
+    completedCount: 0,
+  };
 
   const $ = (id) => document.getElementById(id);
   const toastEl = $("toast");
@@ -51,7 +75,7 @@
     toastEl.textContent = msg;
     toastEl.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2400);
   }
 
   function deepMergeStore(raw) {
@@ -61,6 +85,14 @@
     if (raw.persona) Object.assign(out.persona, raw.persona);
     if (raw.api) Object.assign(out.api, raw.api);
     if (raw.webSearch) Object.assign(out.webSearch, raw.webSearch);
+    if (raw.corpus && typeof raw.corpus === "object") {
+      Object.assign(out.corpus, raw.corpus);
+      if (!Array.isArray(out.corpus.touch)) out.corpus.touch = [];
+      if (!Array.isArray(out.corpus.recent)) out.corpus.recent = [];
+    }
+    if (raw.wellness && typeof raw.wellness === "object") {
+      Object.assign(out.wellness, raw.wellness);
+    }
     if (Array.isArray(raw.memories)) out.memories = raw.memories;
     if (Array.isArray(raw.chatHistory)) out.chatHistory = raw.chatHistory;
     return out;
@@ -71,6 +103,23 @@
     await invoke("save_store", { json: JSON.stringify(store) }).catch((e) => {
       toast("保存失败：" + e);
     });
+  }
+
+  function formatMMSS(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function formatTimeAgo(ts) {
+    if (!ts) return "尚未更新";
+    const diffMin = Math.floor((Date.now() - ts) / 60000);
+    if (diffMin < 1) return "刚刚更新";
+    if (diffMin < 60) return `${diffMin} 分钟前更新`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} 小时前更新`;
+    return new Date(ts).toLocaleDateString();
   }
 
   // ---- Tabs ----
@@ -84,6 +133,51 @@
   });
 
   // ---- Render UI from store ----
+  function renderCorpusUI(customMsg = null) {
+    const count = Array.isArray(store.corpus?.touch) ? store.corpus.touch.length : 0;
+    $("corpusEnabledChk").checked = !!store.corpus?.enabled;
+    $("corpusCountBadge").textContent = `库存 ${count} 条`;
+    $("refreshCorpusBtn").disabled = corpusRefreshing;
+    $("refreshCorpusBtn").textContent = corpusRefreshing ? "生成中…" : "🔄 立即更新语料库";
+    if (customMsg) {
+      $("corpusStatusText").textContent = customMsg;
+    } else {
+      const ago = formatTimeAgo(store.corpus?.updatedAt);
+      $("corpusStatusText").textContent = `${ago} · 点击时自动消耗并在 ≤5 条或超过 4 小时后补货`;
+    }
+  }
+
+  function renderWellnessUI() {
+    const w = store.wellness;
+    $("pomoWorkRange").value = w.pomodoroWorkMin;
+    $("pomoWorkVal").textContent = `${w.pomodoroWorkMin}分钟`;
+    $("pomoBreakRange").value = w.pomodoroBreakMin;
+    $("pomoBreakVal").textContent = `${w.pomodoroBreakMin}分钟`;
+    $("waterEnabledChk").checked = !!w.waterEnabled;
+    $("waterIntervalRange").value = w.waterIntervalMin;
+    $("waterIntervalVal").textContent = `${w.waterIntervalMin}分钟`;
+    $("sitEnabledChk").checked = !!w.sitEnabled;
+    $("sitIntervalRange").value = w.sitIntervalMin;
+    $("sitIntervalVal").textContent = `${w.sitIntervalMin}分钟`;
+    $("chimeEnabledChk").checked = !!w.chimeEnabled;
+    renderPomodoroLive();
+  }
+
+  function renderPomodoroLive() {
+    const badge = $("pomoPhaseBadge");
+    $("pomoTimer").textContent = formatMMSS(pomoState.remainingSec);
+    $("pomoDoneCount").textContent = `今日已完成 ${pomoState.completedCount || 0} 个`;
+    badge.classList.remove("break");
+    if (pomoState.phase === "work") {
+      badge.textContent = pomoState.running ? "🍅 专注进行中" : "⏸ 专注已暂停";
+    } else if (pomoState.phase === "break") {
+      badge.classList.add("break");
+      badge.textContent = pomoState.running ? "☕ 休息放松中" : "⏸ 休息已暂停";
+    } else {
+      badge.textContent = "待机中";
+    }
+  }
+
   function renderAll() {
     $("brandTitle").textContent = `${store.persona.name || "麦穗"} · 桌面宠物`;
 
@@ -114,10 +208,12 @@
     $("apiKey").value = store.api.apiKey || "";
     $("apiModel").value = store.api.model || "";
 
-    // Persona & Memories
+    // Persona & Memories & Corpus & Wellness
     $("petName").value = store.persona.name || "";
     $("personaPrompt").value = store.persona.prompt || "";
     renderMemories();
+    renderCorpusUI();
+    renderWellnessUI();
     renderChat();
   }
 
@@ -222,7 +318,6 @@
       return { summary, sources };
     }
 
-    // Default: Google Gemini native Google Search grounding (exact match to Android GeminiSearchProtocol)
     const model = (store.api.model || "").startsWith("gemini-") ? store.api.model : "gemini-4-hydrogen";
     const apiKey = (store.api.apiKey || "").trim();
     if (!apiKey) throw new Error("请先填写 Google Gemini API Key");
@@ -354,7 +449,6 @@
           req: { url, headers: reqHeaders, body: reqBody },
         });
       } catch (rustErr) {
-        // Fallback to Chromium/WebView2 native network stack (shares Edge TLS/DNS/proxy)
         try {
           const fr = await fetch(url, { method: "POST", headers: reqHeaders, body: reqBody });
           resp = { status: fr.status, body: await fr.text() };
@@ -372,7 +466,6 @@
       renderChat();
       await persistStore();
 
-      // Push reply directly to the floating desktop pet's bubble & trigger animation
       await invoke("emit_pet_event", { event: "pet-reply", payload: reply });
     } catch (err) {
       store.chatHistory.push({ role: "assistant", content: `请求失败：${err.message || err}` });
@@ -398,7 +491,7 @@
     toast("已清空聊天记录");
   });
 
-  // ---- Persona & Memories ----
+  // ---- Persona, Memories & Corpus ----
   $("savePersonaBtn").addEventListener("click", async () => {
     store.persona.name = $("petName").value.trim() || "麦穗";
     store.persona.prompt = $("personaPrompt").value.trim() || DEFAULT_STORE.persona.prompt;
@@ -415,6 +508,18 @@
     renderMemories();
     await persistStore();
     toast("已记住这条信息");
+  });
+
+  $("corpusEnabledChk").addEventListener("change", async () => {
+    store.corpus.enabled = $("corpusEnabledChk").checked;
+    await persistStore();
+    renderCorpusUI();
+    toast(store.corpus.enabled ? "已开启自动更新点击语料" : "已暂停自动更新点击语料");
+  });
+
+  $("refreshCorpusBtn").addEventListener("click", () => {
+    if (!invoke) return;
+    invoke("emit_pet_event", { event: "pet-command", payload: "corpusRefresh" }).catch(() => {});
   });
 
   $("exportJsonBtn").addEventListener("click", () => {
@@ -434,8 +539,7 @@
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      // Support both desktop store JSON and Android pet backup JSON
-      if (parsed.settings || parsed.persona || parsed.api) {
+      if (parsed.settings || parsed.persona || parsed.api || parsed.corpus || parsed.wellness) {
         store = deepMergeStore({ ...store, ...parsed });
       }
       if (Array.isArray(parsed.memories)) {
@@ -455,7 +559,50 @@
     e.target.value = "";
   });
 
-  // ---- Settings & Actions ----
+  // ---- Pomodoro & Wellness ----
+  function sendPetCmd(cmd) {
+    if (invoke) invoke("emit_pet_event", { event: "pet-command", payload: cmd }).catch(() => {});
+  }
+
+  $("pomoStartBtn").addEventListener("click", () => sendPetCmd("pomodoroStart"));
+  $("pomoPauseBtn").addEventListener("click", () => sendPetCmd("pomodoroPause"));
+  $("pomoResetBtn").addEventListener("click", () => sendPetCmd("pomodoroReset"));
+  $("pomoSkipBtn").addEventListener("click", () => sendPetCmd("pomodoroSkip"));
+  $("testWaterBtn").addEventListener("click", () => sendPetCmd("testWater"));
+  $("testSitBtn").addEventListener("click", () => sendPetCmd("testSit"));
+
+  function bindWellness(elId, prop, transform = (v) => v) {
+    const el = $(elId);
+    el.addEventListener("input", async () => {
+      const val = el.type === "checkbox" ? el.checked : transform(el.value);
+      store.wellness[prop] = val;
+      renderWellnessUI();
+      await persistStore();
+    });
+  }
+
+  bindWellness("pomoWorkRange", "pomodoroWorkMin", (v) => Number(v));
+  bindWellness("pomoBreakRange", "pomodoroBreakMin", (v) => Number(v));
+  bindWellness("waterEnabledChk", "waterEnabled");
+  bindWellness("waterIntervalRange", "waterIntervalMin", (v) => Number(v));
+  bindWellness("sitEnabledChk", "sitEnabled");
+  bindWellness("sitIntervalRange", "sitIntervalMin", (v) => Number(v));
+  bindWellness("chimeEnabledChk", "chimeEnabled");
+
+  // ---- Autostart & Settings & Actions ----
+  $("autostartChk").addEventListener("change", async () => {
+    if (!invoke) return;
+    const target = $("autostartChk").checked;
+    try {
+      const actual = await invoke("set_autostart", { enabled: target });
+      $("autostartChk").checked = !!actual;
+      toast(actual ? "已开启开机自动启动" : "已关闭开机自动启动");
+    } catch (err) {
+      $("autostartChk").checked = !target;
+      toast("设置开机自启失败：" + (err?.message || err));
+    }
+  });
+
   function bindSetting(elId, prop, transform = (v) => v) {
     const el = $(elId);
     el.addEventListener("input", async () => {
@@ -479,11 +626,7 @@
   bindSetting("expressionsChk", "expressions");
 
   document.querySelectorAll("[data-cmd]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (invoke) {
-        invoke("emit_pet_event", { event: "pet-command", payload: btn.dataset.cmd }).catch(() => {});
-      }
-    });
+    btn.addEventListener("click", () => sendPetCmd(btn.dataset.cmd));
   });
 
   $("apiProvider").addEventListener("change", () => {
@@ -531,8 +674,14 @@
           store = deepMergeStore(JSON.parse(saved));
         }
       } catch (_) {}
+      try {
+        const autoOn = await invoke("get_autostart");
+        $("autostartChk").checked = !!autoOn;
+      } catch (_) {}
     }
+    pomoState.remainingSec = (Number(store.wellness.pomodoroWorkMin) || 25) * 60;
     renderAll();
+
     if (listen) {
       await listen("store-updated", (ev) => {
         try {
@@ -540,7 +689,33 @@
           renderAll();
         } catch (_) {}
       });
+      await listen("wellness-state", (ev) => {
+        try {
+          const next = JSON.parse(ev.payload);
+          pomoState = { ...pomoState, ...next };
+          renderPomodoroLive();
+        } catch (_) {}
+      });
+      await listen("corpus-status", (ev) => {
+        try {
+          const st = JSON.parse(ev.payload);
+          corpusRefreshing = !!st.refreshing;
+          if (typeof st.updatedAt === "number") store.corpus.updatedAt = st.updatedAt;
+          if (st.error) {
+            toast(st.error);
+            renderCorpusUI(st.error);
+          } else if (st.message) {
+            if (!corpusRefreshing) toast(st.message);
+            renderCorpusUI(st.message);
+          } else {
+            renderCorpusUI();
+          }
+        } catch (_) {}
+      });
     }
+
+    sendPetCmd("wellnessQuery");
+    sendPetCmd("corpusQuery");
   }
 
   boot();
